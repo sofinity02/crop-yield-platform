@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Карта полей - Моделирование урожайности</title>
+  
+  <!-- OpenLayers CSS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v9.1.0/ol.css">
+  
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: Arial, sans-serif;
+    }
+    
+    #map {
+      width: 100%;
+      height: 100vh;
+      position: relative;
+    }
+    
+    .controls {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: white;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      z-index: 100;
+      min-width: 250px;
+      max-width: 280px;
+      max-height: 90vh;
+      overflow-y: auto;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+    
+    .controls.collapsed {
+      transform: translateX(-310px);
+      opacity: 0;
+      pointer-events: none;
+    }
+    
+    .toggle-panel-btn {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: white;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      cursor: pointer;
+      z-index: 101;
+      font-size: 18px;
+      transition: left 0.3s ease;
+      width: auto;
+    }
+    
+    .toggle-panel-btn.panel-open {
+      left: 300px;
+    }
+    
+    .toggle-panel-btn:hover {
+      background: #f5f5f5;
+    }
+    
+    .control-group {
+      margin-bottom: 8px;
+    }
+    
+    .control-group label {
+      display: block;
+      margin-bottom: 3px;
+      font-weight: bold;
+      font-size: 11px;
+      color: #333;
+    }
+    
+    .control-group select,
+    .control-group input {
+      width: 100%;
+      padding: 5px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+      font-size: 11px;
+    }
+    
+    .control-group small {
+      color: #666;
+      font-size: 9px;
+      display: block;
+      margin-top: 2px;
+    }
+    
+    button {
+      width: 100%;
+      padding: 7px;
+      margin-bottom: 5px;
+      border: none;
+      border-radius: 4px;
+      background: #4CAF50;
+      color: white;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    
+    button:hover {
+      background: #45a049;
+    }
+    
+    button:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+    
+    button.danger {
+      background: #f44336;
+    }
+    
+    button.danger:hover {
+      background: #da190b;
+    }
+    
+    button.primary {
+      background: #2196F3;
+      font-weight: bold;
+      font-size: 13px;
+      padding: 9px;
+    }
+    
+    button.primary:hover {
+      background: #0b7dda;
+    }
+    
+    .layer-switcher {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #ddd;
+    }
+    
+    .layer-switcher label {
+      display: block;
+      margin-bottom: 5px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    
+    .layer-switcher input[type="radio"] {
+      margin-right: 4px;
+    }
+    
+    .status-message {
+      padding: 8px;
+      margin-bottom: 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      display: none;
+    }
+    
+    .status-message.success {
+      background: #E8F5E9;
+      color: #2E7D32;
+      border: 1px solid #4CAF50;
+    }
+    
+    .status-message.info {
+      background: #E3F2FD;
+      color: #1565C0;
+      border: 1px solid #2196F3;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Кнопка сворачивания панели -->
+<button id="toggle-panel-btn" class="toggle-panel-btn panel-open" title="Свернуть/развернуть панель">
+  ☰
+</button>
+
+<div id="map"></div>
+
+<!-- Панель результатов -->
+<div id="results-panel" style="display: none;">
+  <div style="background: white; position: absolute; top: 10px; right: 10px; width: 450px; max-height: 90vh; overflow-y: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); z-index: 200;">
+    
+    <div style="padding: 15px; background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%); color: white; border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center;">
+      <h3 style="margin: 0; font-size: 18px;">📊 Результаты симуляции</h3>
+      <button id="close-results" style="background: none; border: none; color: white; font-size: 24px; cursor: pointer; line-height: 1; padding: 0; width: auto; margin: 0;">&times;</button>
+    </div>
+
+    <div id="results-summary" style="padding: 15px; border-bottom: 1px solid #ddd;"></div>
+
+    <div style="padding: 15px;">
+      <h4 style="margin: 0 0 10px 0; font-size: 14px; color: #666;">Детали по ячейкам:</h4>
+      <div style="overflow-x: auto;">
+        <table id="results-table" style="width: 100%; border-collapse: collapse; font-size: 13px;"></table>
+      </div>
+    </div>
+
+    <div style="padding: 15px; border-top: 1px solid #ddd; display: flex; gap: 10px;">
+      <button id="export-csv" style="flex: 1; padding: 10px; background: #2196F3; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; margin: 0;">
+        📥 CSV
+      </button>
+      <button id="export-json" style="flex: 1; padding: 10px; background: #FF9800; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; margin: 0;">
+        📄 JSON
+      </button>
+    </div>
+
+  </div>
+</div>
+
+<!-- Легенда -->
+<div id="legend" style="display: none; position: absolute; bottom: 20px; left: 20px; background: white; padding: 12px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); z-index: 100;">
+  <div style="font-weight: bold; font-size: 12px; margin-bottom: 8px;">Урожайность (т/га)</div>
+  <div style="display: flex; align-items: center; gap: 8px;">
+    <div style="width: 150px; height: 20px; background: linear-gradient(to right, rgb(255,0,0), rgb(255,255,0), rgb(0,255,0)); border-radius: 3px;"></div>
+  </div>
+  <div style="display: flex; justify-content: space-between; font-size: 10px; color: #666; margin-top: 3px;">
+    <span>0</span>
+    <span>5</span>
+    <span>10+</span>
+  </div>
+</div>
+
+<!-- Модальное окно: История симуляций -->
+<div id="history-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 300; overflow-y: auto;">
+  <div style="background: white; margin: 50px auto; max-width: 900px; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
+    
+    <div style="padding: 20px; background: linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%); color: white; border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center;">
+      <h2 style="margin: 0; font-size: 20px;">📜 История симуляций</h2>
+      <button id="close-history-modal" style="background: none; border: none; color: white; font-size: 28px; cursor: pointer; line-height: 1; padding: 0; width: auto; margin: 0;">&times;</button>
+    </div>
+    
+    <div id="history-modal-content" style="padding: 20px; max-height: 70vh; overflow-y: auto;">
+      <div style="text-align: center; padding: 40px; color: #999;">
+        <div style="font-size: 48px; margin-bottom: 10px;">⏳</div>
+        <div>Загрузка...</div>
+      </div>
+    </div>
+    
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/ol@v9.1.0/dist/ol.js"></script>
+
+<script>
+  // ========== ИНИЦИАЛИЗАЦИЯ ==========
+  
+  const API_URL = 'http://127.0.0.1:8000/api';
+  let authToken = localStorage.getItem('auth_token');
+  let currentFieldId = null;
+  let currentFieldGeometry = null;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  currentFieldId = urlParams.get('field_id');
+
+  if (!authToken) {
+    if (confirm('Для работы с сервисом необходима авторизация. Перейти на страницу входа?')) {
+      window.location.href = 'login.html';
+    }
+  }
+
+  // ========== СЛОИ КАРТЫ ==========
+  
+  const osmLayer = new ol.layer.Tile({
+    source: new ol.source.OSM(),
+    visible: true
+  });
+  
+  const satelliteLayer = new ol.layer.Tile({
+    source: new ol.source.XYZ({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      maxZoom: 19
+    }),
+    visible: false
+  });
+  
+  const hybridSatellite = new ol.layer.Tile({
+    source: new ol.source.XYZ({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      maxZoom: 19
+    }),
+    visible: false
+  });
+  
+  const hybridLabels = new ol.layer.Tile({
+    source: new ol.source.XYZ({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      maxZoom: 19
+    }),
+    visible: false
+  });
+  
+  const drawSource = new ol.source.Vector();
+  const drawLayer = new ol.layer.Vector({
+    source: drawSource,
+    style: new ol.style.Style({
+      fill: new ol.style.Fill({
+        color: 'rgba(255, 255, 0, 0.3)'
+      }),
+      stroke: new ol.style.Stroke({
+        color: '#ff0000',
+        width: 3
+      })
+    })
+  });
+  
+  const cellsSource = new ol.source.Vector();
+  const cellsLayer = new ol.layer.Vector({
+    source: cellsSource,
+    style: function(feature) {
+      const yield_value = feature.get('yield');
+      const color = getYieldColor(yield_value);
+      
+      return new ol.style.Style({
+        fill: new ol.style.Fill({
+          color: color
+        }),
+        stroke: new ol.style.Stroke({
+          color: '#333',
+          width: 1
+        }),
+        text: new ol.style.Text({
+          text: yield_value !== null ? yield_value.toFixed(1) : '—',
+          font: 'bold 11px Arial',
+          fill: new ol.style.Fill({
+            color: '#000'
+          }),
+          stroke: new ol.style.Stroke({
+            color: '#fff',
+            width: 2
+          })
+        })
+      });
+    }
+  });
+  
+  // ========== СОЗДАНИЕ КАРТЫ ==========
+  
+  const map = new ol.Map({
+    target: 'map',
+    layers: [osmLayer, satelliteLayer, hybridSatellite, hybridLabels, cellsLayer, drawLayer],
+    view: new ol.View({
+      center: ol.proj.fromLonLat([24.1052, 56.9496]),
+      zoom: 12
+    })
+  });
+  
+  // ========== ЗАГРУЗКА СУЩЕСТВУЮЩЕГО ПОЛЯ ==========
+  
+  async function loadExistingField() {
+    if (!currentFieldId) return;
+    
+    try {
+      const response = await fetch(`${API_URL}/fields/${currentFieldId}`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) throw new Error('Ошибка загрузки поля');
+      
+      const field = await response.json();
+      
+      const format = new ol.format.GeoJSON();
+      const feature = format.readFeature({
+        type: 'Feature',
+        geometry: field.geometry
+      }, {
+        dataProjection: 'EPSG:4326',
+        featureProjection: 'EPSG:3857'
+      });
+      
+      drawSource.addFeature(feature);
+      currentFieldGeometry = field.geometry;
+      
+      const extent = drawSource.getExtent();
+      map.getView().fit(extent, {
+        padding: [100, 100, 100, 100],
+        duration: 1000
+      });
+      
+      document.getElementById('run-simulation-btn').disabled = false;
+      document.getElementById('show-history-btn').style.display = 'block';
+      
+      showStatus(`Поле "${field.name}" загружено`, 'info');
+      
+      console.log(`✅ Поле "${field.name}" загружено`);
+      
+    } catch (error) {
+      console.error('Ошибка загрузки поля:', error);
+      alert('Ошибка загрузки поля: ' + error.message);
+    }
+  }
+  
+  if (currentFieldId) {
+    loadExistingField();
+  }
+  
+  // ========== ПАНЕЛЬ УПРАВЛЕНИЯ ==========
+  
+  const controlsHTML = `
+    <div class="controls" id="controls-panel">
+
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 2px solid #4CAF50;">
+        <h3 style="margin: 0; font-size: 14px; color: #4CAF50;">⚙️ Параметры</h3>
+      </div>
+
+      <div id="status-message" class="status-message"></div>
+      
+      <div class="control-group">
+        <label>Культура:</label>
+        <select id="crop-select">
+          <option value="Wheat">🌾 Пшеница</option>
+          <option value="Maize">🌽 Кукуруза</option>
+          <option value="Cotton">☁️ Хлопок</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label>Тип почвы:</label>
+        <select id="soil-select">
+          <option value="Sand">🏖️ Песок</option>
+          <option value="LoamySand">🏝️ Супесь</option>
+          <option value="SandyLoam" selected>🌾 Суглинок</option>
+          <option value="Loam">🌱 Средний</option>
+          <option value="SiltLoam">🌿 Пылеватый</option>
+          <option value="SandyClay">🧱 Глинист.</option>
+          <option value="SiltyClayLoam">🏔️ Тяжёлый</option>
+          <option value="ClayLoam">⛰️ Глина</option>
+          <option value="Clay">🪨 Тяж. глина</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label>Орошение:</label>
+        <select id="irrigation-select">
+          <option value="0" selected>💧 Богарное</option>
+          <option value="1">🚿 Полное</option>
+          <option value="3">⛲ Дефицитное</option>
+        </select>
+        <small>💡 Может увеличить урожай в 2-3 раза</small>
+      </div>
+
+      <div class="control-group">
+        <label>Период:</label>
+        <div style="display: flex; gap: 3px; align-items: center;">
+          <input type="date" id="start-date" value="2023-04-01" max="2026-05-20">
+          <span style="font-size: 10px;">→</span>
+          <input type="date" id="end-date" value="2023-10-31" max="2026-05-20">
+        </div>
+        <small>💡 Пшеница: 150-200 дн</small>
+      </div>
+
+      <button id="run-simulation-btn" class="primary" disabled style="margin-top: 6px;">
+        🚀 Запустить симуляцию
+      </button>
+      
+      <button id="show-history-btn" style="background: #9C27B0; display: none;">
+        📜 История
+      </button>
+
+      <div style="margin: 6px 0; border-top: 1px solid #ddd;"></div>
+
+      <button id="draw-btn">🖊️ Нарисовать поле</button>
+      <button id="cursor-btn" style="display:none;">👆 Режим курсора</button>
+      <button id="clear-btn" class="danger">🗑️ Очистить</button>
+      <button id="show-results-btn" style="display:none; background: #2196F3;">
+        📊 Результаты
+      </button>
+      <button onclick="window.location.href='dashboard.html'" style="background: #9E9E9E;">
+        ← В кабинет
+      </button>
+
+      <div class="layer-switcher">
+        <div style="font-weight: bold; margin-bottom: 4px; font-size: 11px;">Карта:</div>
+        <label>
+          <input type="radio" name="basemap" value="osm" checked>
+          📍 Схема
+        </label>
+        <label>
+          <input type="radio" name="basemap" value="satellite">
+          🛰️ Спутник
+        </label>
+        <label>
+          <input type="radio" name="basemap" value="hybrid">
+          🗺️ Гибрид
+        </label>
+      </div>
+    </div>
+  `;
+  
+  document.getElementById('map').insertAdjacentHTML('beforeend', controlsHTML);
+  
+  // ========== СВОРАЧИВАНИЕ/РАЗВОРАЧИВАНИЕ ПАНЕЛИ ==========
+  
+  const toggleBtn = document.getElementById('toggle-panel-btn');
+  const controlsPanel = document.getElementById('controls-panel');
+  let isPanelOpen = true;
+  
+  toggleBtn.onclick = function() {
+    isPanelOpen = !isPanelOpen;
+    
+    if (isPanelOpen) {
+      controlsPanel.classList.remove('collapsed');
+      toggleBtn.classList.add('panel-open');
+    } else {
+      controlsPanel.classList.add('collapsed');
+      toggleBtn.classList.remove('panel-open');
+    }
+  };
+
+  // ========== ПЕРЕКЛЮЧЕНИЕ ПОДЛОЖЕК ==========
+  
+  document.querySelectorAll('input[name="basemap"]').forEach(radio => {
+    radio.addEventListener('change', function() {
+      const value = this.value;
+      
+      osmLayer.setVisible(value === 'osm');
+      satelliteLayer.setVisible(value === 'satellite');
+      hybridSatellite.setVisible(value === 'hybrid');
+      hybridLabels.setVisible(value === 'hybrid');
+    });
+  });
+  
+  // ========== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ==========
+  
+  function showStatus(message, type = 'info') {
+    const statusEl = document.getElementById('status-message');
+    statusEl.textContent = message;
+    statusEl.className = `status-message ${type}`;
+    statusEl.style.display = 'block';
+  }
+  
+  function hideStatus() {
+    document.getElementById('status-message').style.display = 'none';
+  }
+  
+  // ========== РИСОВАНИЕ ПОЛИГОНОВ ==========
+  
+  const drawBtn = document.getElementById('draw-btn');
+  const cursorBtn = document.getElementById('cursor-btn');
+  const clearBtn = document.getElementById('clear-btn');
+  const runSimulationBtn = document.getElementById('run-simulation-btn');
+  
+  let drawInteraction;
+  
+  drawBtn.onclick = function() {
+    drawInteraction = new ol.interaction.Draw({
+      source: drawSource,
+      type: 'Polygon'
+    });
+    
+    map.addInteraction(drawInteraction);
+    
+    drawBtn.style.display = 'none';
+    cursorBtn.style.display = 'block';
+    
+    drawInteraction.on('drawend', async function(event) {
+      const feature = event.feature;
+      
+      const geojson = new ol.format.GeoJSON().writeFeatureObject(feature, {
+        featureProjection: 'EPSG:3857',
+        dataProjection: 'EPSG:4326'
+      });
+      
+      currentFieldGeometry = geojson.geometry;
+      
+      const fieldName = prompt('Введите название поля:', 'Моё поле ' + new Date().toLocaleDateString());
+      
+      if (!fieldName) {
+        alert('❌ Необходимо указать название поля');
+        drawSource.clear();
+        currentFieldGeometry = null;
+        map.removeInteraction(drawInteraction);
+        drawBtn.style.display = 'block';
+        cursorBtn.style.display = 'none';
+        return;
+      }
+      
+      try {
+        showStatus('Сохранение поля...', 'info');
+        
+        const fieldResponse = await fetch(`${API_URL}/fields`, {
+          method: 'POST',
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`
+          },
+          body: JSON.stringify({
+            name: fieldName,
+            geojson: geojson
+          })
+        });
+        
+        if (!fieldResponse.ok) {
+          const error = await fieldResponse.json();
+          throw new Error(error.detail || 'Ошибка создания поля');
+        }
+        
+        const fieldData = await fieldResponse.json();
+        currentFieldId = fieldData.id;
+        
+        showStatus(`✅ Поле "${fieldName}" сохранено`, 'success');
+        
+        runSimulationBtn.disabled = false;
+        document.getElementById('show-history-btn').style.display = 'block';
+        
+        console.log('✅ Поле создано с ID:', currentFieldId);
+        
+      } catch (error) {
+        console.error('Ошибка:', error);
+        alert('❌ Ошибка: ' + error.message);
+        drawSource.clear();
+        currentFieldGeometry = null;
+        currentFieldId = null;
+      }
+      
+      map.removeInteraction(drawInteraction);
+      drawBtn.style.display = 'block';
+      cursorBtn.style.display = 'none';
+    });
+  };
+  
+  cursorBtn.onclick = function() {
+    map.removeInteraction(drawInteraction);
+    drawBtn.style.display = 'block';
+    cursorBtn.style.display = 'none';
+  };
+  
+  clearBtn.onclick = function() {
+    if (!confirm('Очистить карту? Поле не будет удалено из БД.')) return;
+    
+    drawSource.clear();
+    cellsSource.clear();
+    currentResults = null;
+    currentFieldId = null;
+    currentFieldGeometry = null;
+    document.getElementById('results-panel').style.display = 'none';
+    document.getElementById('legend').style.display = 'none';
+    document.getElementById('show-results-btn').style.display = 'none';
+    document.getElementById('show-history-btn').style.display = 'none';
+    runSimulationBtn.disabled = true;
+    hideStatus();
+  };
+  
+  // ========== ЗАПУСК СИМУЛЯЦИИ ==========
+  
+  runSimulationBtn.onclick = async function() {
+    if (!currentFieldId || !currentFieldGeometry) {
+      alert('❌ Сначала нарисуйте или загрузите поле!');
+      return;
+    }
+    
+    const cropType = document.getElementById('crop-select').value;
+    const soilType = document.getElementById('soil-select').value;
+    const irrigationMethod = document.getElementById('irrigation-select').value;
+    const startDate = document.getElementById('start-date').value;
+    const endDate = document.getElementById('end-date').value;
+    
+    try {
+      runSimulationBtn.disabled = true;
+      runSimulationBtn.textContent = '⏳ Обработка...';
+      showStatus('Запуск симуляции...', 'info');
+      
+      const response = await fetch(`${API_URL}/process-field`, {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`
+        },
+        body: JSON.stringify({ 
+          geojson: { type: 'Feature', geometry: currentFieldGeometry },
+          crop_type: cropType,
+          soil_type: soilType,
+          irrigation_method: irrigationMethod,
+          start_date: startDate,
+          end_date: endDate,
+          field_id: currentFieldId
+        })
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Ошибка обработки');
+      }
+      
+      const result = await response.json();
+      console.log('Результат обработки:', result);
+      
+      displayResults(result);
+      showStatus('✅ Симуляция завершена!', 'success');
+      
+    } catch (error) {
+      console.error('Ошибка:', error);
+      alert('❌ Ошибка: ' + error.message);
+    } finally {
+      runSimulationBtn.disabled = false;
+      runSimulationBtn.textContent = '🚀 Запустить симуляцию';
+    }
+  };
+  
+  // ========== ИСТОРИЯ СИМУЛЯЦИЙ ==========
+  
+  async function loadFieldSimulations() {
+    if (!currentFieldId) {
+      alert('Поле не загружено');
+      return;
+    }
+    
+    try {
+      const response = await fetch(`${API_URL}/fields/${currentFieldId}/simulations`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) throw new Error('Ошибка загрузки истории');
+      
+      const simulations = await response.json();
+      
+      const modal = document.getElementById('history-modal');
+      const content = document.getElementById('history-modal-content');
+      
+      if (simulations.length === 0) {
+        content.innerHTML = `
+          <div style="text-align: center; padding: 40px; color: #999;">
+            <div style="font-size: 48px; margin-bottom: 10px;">📭</div>
+            <div>Для этого поля ещё нет симуляций</div>
+          </div>
+        `;
+      } else {
+        simulations.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+        
+        content.innerHTML = `
+          <table style="width: 100%; border-collapse: collapse;">
+            <thead>
+              <tr style="background: #f5f5f5; border-bottom: 2px solid #ddd;">
+                <th style="padding: 10px; text-align: left;">Дата</th>
+                <th style="padding: 10px; text-align: left;">Культура</th>
+                <th style="padding: 10px; text-align: left;">Почва</th>
+                <th style="padding: 10px; text-align: left;">Орошение</th>
+                <th style="padding: 10px; text-align: right;">Урожай</th>
+                <th style="padding: 10px; text-align: center;">Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${simulations.map((sim, index) => {
+                const rowColor = index % 2 === 0 ? '#fff' : '#f9f9f9';
+                const irrigationNames = {
+                  0: 'Богарное',
+                  1: 'Полное',
+                  3: 'Дефицитное'
+                };
+                
+                return `
+                  <tr style="background: ${rowColor}; border-bottom: 1px solid #eee;">
+                    <td style="padding: 10px; font-size: 12px;">${new Date(sim.created_at).toLocaleDateString('ru-RU')} ${new Date(sim.created_at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}</td>
+                    <td style="padding: 10px;">${sim.crop_type}</td>
+                    <td style="padding: 10px; font-size: 11px;">${sim.soil_type}</td>
+                    <td style="padding: 10px; font-size: 11px;">${irrigationNames[sim.irrigation_method] || '—'}</td>
+                    <td style="padding: 10px; text-align: right; font-weight: bold; color: #1B5E20;">
+                      ${sim.avg_dry_yield} т/га
+                    </td>
+                    <td style="padding: 10px; text-align: center;">
+                      <button 
+                        onclick="loadSimulationOnMap(${sim.id})" 
+                        style="padding: 5px 10px; font-size: 11px; background: #2196F3; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 0;"
+                      >
+                        🗺️ Показать
+                      </button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+      
+      modal.style.display = 'block';
+      
+    } catch (error) {
+      console.error('Ошибка загрузки истории:', error);
+      alert('Ошибка загрузки истории: ' + error.message);
+    }
+  }
+  
+  async function loadSimulationOnMap(simulationId) {
+    try {
+      const response = await fetch(`${API_URL}/simulations/${simulationId}`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) throw new Error('Ошибка загрузки симуляции');
+      
+      const simulation = await response.json();
+      
+      document.getElementById('history-modal').style.display = 'none';
+      
+      const reconstructedData = {
+        field_info: {
+          area_km2: simulation.area_km2 || 0,
+          note: `Из истории (${new Date(simulation.created_at).toLocaleDateString('ru-RU')})`
+        },
+        simulation: {
+          crop_type: simulation.crop_type,
+          soil_type: simulation.soil_type,
+          irrigation_type: getIrrigationName(simulation.irrigation_method),
+          period: `${simulation.start_date} → ${simulation.end_date}`,
+          period_days: calculateDays(simulation.start_date, simulation.end_date),
+          total_cells: simulation.total_cells,
+          successful_cells: simulation.successful_cells,
+          failed_cells: simulation.failed_cells
+        },
+        average_yield: {
+          dry_yield_t_ha: simulation.avg_dry_yield,
+          fresh_yield_t_ha: simulation.avg_fresh_yield
+        },
+        cells: simulation.cells_data || []
+      };
+      
+      displayResults(reconstructedData);
+      showStatus(`✅ Загружена из истории`, 'success');
+      
+    } catch (error) {
+      console.error('Ошибка загрузки симуляции:', error);
+      alert('Ошибка: ' + error.message);
+    }
+  }
+  
+  function getIrrigationName(method) {
+    const names = {
+      0: 'Богарное (без орошения)',
+      1: 'Полное орошение',
+      3: 'Дефицитное орошение'
+    };
+    return names[method] || 'Неизвестно';
+  }
+  
+  function calculateDays(start, end) {
+    const d1 = new Date(start);
+    const d2 = new Date(end);
+    return Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
+  }
+  
+  document.getElementById('show-history-btn').onclick = loadFieldSimulations;
+  
+  document.getElementById('close-history-modal').onclick = function() {
+    document.getElementById('history-modal').style.display = 'none';
+  };
+  
+  document.getElementById('history-modal').onclick = function(e) {
+    if (e.target === this) {
+      this.style.display = 'none';
+    }
+  };
+  
+  // ========== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ (геометрия, цвет) ==========
+  
+  function getYieldColor(yieldValue) {
+    if (yieldValue === null || yieldValue === undefined) {
+      return 'rgba(128, 128, 128, 0.5)';
+    }
+    
+    const minYield = 0;
+    const maxYield = 10;
+    
+    let normalized = (yieldValue - minYield) / (maxYield - minYield);
+    normalized = Math.max(0, Math.min(1, normalized));
+    
+    let r, g, b;
+    
+    if (normalized < 0.5) {
+      r = 255;
+      g = Math.round(255 * (normalized / 0.5));
+      b = 0;
+    } else {
+      r = Math.round(255 * (1 - (normalized - 0.5) / 0.5));
+      g = 255;
+      b = 0;
+    }
+    
+    return `rgba(${r}, ${g}, ${b}, 0.6)`;
+  }
+  
+  function createCellPolygon(bounds) {
+    const coords = [
+      [bounds[0], bounds[1]],
+      [bounds[2], bounds[1]],
+      [bounds[2], bounds[3]],
+      [bounds[0], bounds[3]],
+      [bounds[0], bounds[1]]
+    ];
+    
+    const transformedCoords = coords.map(coord => 
+      ol.proj.fromLonLat(coord)
+    );
+    
+    return new ol.geom.Polygon([transformedCoords]);
+  }
+  
+  function getCellBounds(centerLon, centerLat, cellSize = 0.1) {
+    const halfSize = cellSize / 2;
+    return [
+      centerLon - halfSize,
+      centerLat - halfSize,
+      centerLon + halfSize,
+      centerLat + halfSize
+    ];
+  }
+  
+  // ========== ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ==========
+  
+  let currentResults = null;
+  
+  function displayResults(data) {
+    currentResults = data;
+    
+    cellsSource.clear();
+    
+    data.cells.forEach(cell => {
+      let yieldValue = null;
+      let bounds;
+      
+      if (cell.status === 'success') {
+        yieldValue = cell.yield.dry_yield_t_ha;
+        
+        if (cell.bounds) {
+          bounds = cell.bounds;
+        } else {
+          const cellSize = data.field_info.note.includes('одна ячейка') ? 0.01 : 0.1;
+          bounds = getCellBounds(cell.location.lon, cell.location.lat, cellSize);
+        }
+      } else {
+        const cellSize = 0.1;
+        bounds = getCellBounds(cell.location.lon, cell.location.lat, cellSize);
+      }
+      
+      const polygon = createCellPolygon(bounds);
+      const feature = new ol.Feature({
+        geometry: polygon,
+        yield: yieldValue,
+        cell_id: cell.cell_id,
+        status: cell.status,
+        coverage: cell.coverage_percent || 100
+      });
+      
+      cellsSource.addFeature(feature);
+    });
+    
+    const extent = cellsSource.getExtent();
+    map.getView().fit(extent, {
+      padding: [50, 50, 50, 500],
+      duration: 1000
+    });
+
+    document.getElementById('results-panel').style.display = 'block';
+    document.getElementById('legend').style.display = 'block';
+    document.getElementById('show-results-btn').style.display = 'block';
+
+    const summaryHTML = `
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div>
+          <div style="font-size: 11px; color: #666; margin-bottom: 3px;">Культура</div>
+          <div style="font-weight: bold;">${data.simulation.crop_type}</div>
+        </div>
+        <div>
+          <div style="font-size: 11px; color: #666; margin-bottom: 3px;">Почва</div>
+          <div style="font-weight: bold;">${data.simulation.soil_type}</div>
+        </div>
+        <div>
+          <div style="font-size: 11px; color: #666; margin-bottom: 3px;">Орошение</div>
+          <div style="font-weight: bold;">${data.simulation.irrigation_type}</div>
+        </div>
+        <div>
+          <div style="font-size: 11px; color: #666; margin-bottom: 3px;">Площадь</div>
+          <div style="font-weight: bold;">${data.field_info.area_km2} км²</div>
+        </div>
+      </div>
+      
+      <div style="margin-top: 15px; padding: 12px; background: #E8F5E9; border-radius: 6px; border-left: 4px solid #4CAF50;">
+        <div style="font-size: 11px; color: #2E7D32; margin-bottom: 5px;">СРЕДНЯЯ УРОЖАЙНОСТЬ</div>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <div style="font-size: 24px; font-weight: bold; color: #1B5E20;">
+              ${data.average_yield.dry_yield_t_ha} <span style="font-size: 14px;">т/га</span>
+            </div>
+            <div style="font-size: 11px; color: #666;">сухая масса</div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 20px; font-weight: bold; color: #388E3C;">
+              ${data.average_yield.fresh_yield_t_ha} <span style="font-size: 12px;">т/га</span>
+            </div>
+            <div style="font-size: 11px; color: #666;">свежая масса</div>
+          </div>
+        </div>
+      </div>
+      
+      <div style="margin-top: 10px; font-size: 12px; color: #666;">
+        📅 Период: ${data.simulation.period} (${data.simulation.period_days} дней)<br>
+        🔲 Обработано: ${data.simulation.successful_cells} из ${data.simulation.total_cells} ячеек
+        ${data.simulation.failed_cells > 0 ? `<br>⚠️ Ошибки: ${data.simulation.failed_cells} ячеек` : ''}
+      </div>
+    `;
+    
+    document.getElementById('results-summary').innerHTML = summaryHTML;
+    
+    const sortedCells = [...data.cells].sort((a, b) => {
+      if (a.status === 'success' && b.status === 'success') {
+        return b.yield.dry_yield_t_ha - a.yield.dry_yield_t_ha;
+      }
+      if (a.status === 'success') return -1;
+      if (b.status === 'success') return 1;
+      return 0;
+    });
+    
+    let tableHTML = `
+      <thead>
+        <tr style="background: #f5f5f5; border-bottom: 2px solid #ddd;">
+          <th style="padding: 8px; text-align: left;">№</th>
+          <th style="padding: 8px; text-align: center;">Координаты</th>
+          <th style="padding: 8px; text-align: center;">Покрытие</th>
+          <th style="padding: 8px; text-align: right;">Урожайность (т/га)</th>
+          <th style="padding: 8px; text-align: center;">Статус</th>
+        </tr>
+      </thead>
+      <tbody>
+    `;
+    
+    sortedCells.forEach((cell, index) => {
+      const rowColor = index % 2 === 0 ? '#fff' : '#f9f9f9';
+      const statusIcon = cell.status === 'success' ? '✅' : '❌';
+      const statusColor = cell.status === 'success' ? '#4CAF50' : '#f44336';
+      
+      if (cell.status === 'success') {
+        tableHTML += `
+          <tr style="background: ${rowColor}; border-bottom: 1px solid #eee;">
+            <td style="padding: 8px;">${cell.cell_id + 1}</td>
+            <td style="padding: 8px; text-align: center; font-size: 11px;">
+              ${cell.location.lat.toFixed(4)}, ${cell.location.lon.toFixed(4)}
+            </td>
+            <td style="padding: 8px; text-align: center;">${cell.coverage_percent}%</td>
+            <td style="padding: 8px; text-align: right; font-weight: bold; color: #1B5E20;">
+              ${cell.yield.dry_yield_t_ha}
+            </td>
+            <td style="padding: 8px; text-align: center; color: ${statusColor};">${statusIcon}</td>
+          </tr>
+        `;
+      } else {
+        tableHTML += `
+          <tr style="background: ${rowColor}; border-bottom: 1px solid #eee;">
+            <td style="padding: 8px;">${cell.cell_id + 1}</td>
+            <td style="padding: 8px; text-align: center; font-size: 11px;">
+              ${cell.location.lat.toFixed(4)}, ${cell.location.lon.toFixed(4)}
+            </td>
+            <td style="padding: 8px; text-align: center;">—</td>
+            <td style="padding: 8px; text-align: right; color: #999;">Ошибка</td>
+            <td style="padding: 8px; text-align: center; color: ${statusColor};">${statusIcon}</td>
+          </tr>
+        `;
+      }
+    });
+    
+    tableHTML += '</tbody>';
+    document.getElementById('results-table').innerHTML = tableHTML;
+  }
+  
+  function showLastResults() {
+    if (!currentResults) {
+      alert('Нет сохранённых результатов');
+      return;
+    }
+    document.getElementById('results-panel').style.display = 'block';
+    document.getElementById('legend').style.display = 'block';
+  }
+  
+  document.getElementById('close-results').onclick = function() {
+    document.getElementById('results-panel').style.display = 'none';
+  };
+  
+  document.getElementById('export-csv').onclick = function() {
+    if (!currentResults) return;
+    
+    let csv = 'Ячейка,Широта,Долгота,Покрытие %,Урожайность (т/га сухая),Урожайность (т/га свежая),Статус\n';
+    
+    currentResults.cells.forEach(cell => {
+      if (cell.status === 'success') {
+        csv += `${cell.cell_id + 1},${cell.location.lat},${cell.location.lon},${cell.coverage_percent},${cell.yield.dry_yield_t_ha},${cell.yield.fresh_yield_t_ha},успех\n`;
+      } else {
+        csv += `${cell.cell_id + 1},${cell.location.lat},${cell.location.lon},—,—,—,ошибка\n`;
+      }
+    });
+    
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `урожайность_${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+  };
+  
+  document.getElementById('export-json').onclick = function() {
+    if (!currentResults) return;
+    
+    const blob = new Blob([JSON.stringify(currentResults, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `урожайность_${new Date().toISOString().split('T')[0]}.json`;
+    link.click();
+  };
+  
+  // ========== POPUP ПРИ КЛИКЕ НА ЯЧЕЙКУ ==========
+  
+  const popupElement = document.createElement('div');
+  popupElement.id = 'cell-popup';
+  popupElement.style.cssText = `
+    position: absolute;
+    background: white;
+    padding: 12px;
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    font-size: 13px;
+    pointer-events: none;
+    z-index: 1000;
+    display: none;
+  `;
+  document.body.appendChild(popupElement);
+  
+  const popup = new ol.Overlay({
+    element: popupElement,
+    positioning: 'bottom-center',
+    offset: [0, -10]
+  });
+  map.addOverlay(popup);
+  
+  map.on('click', function(event) {
+    const feature = map.forEachFeatureAtPixel(event.pixel, function(feature) {
+      if (feature.get('cell_id') !== undefined) {
+        return feature;
+      }
+    });
+    
+    if (feature) {
+      const cellId = feature.get('cell_id');
+      const yieldValue = feature.get('yield');
+      const status = feature.get('status');
+      const coverage = feature.get('coverage');
+      
+      let popupContent = `<strong>Ячейка #${cellId + 1}</strong><br>`;
+      
+      if (status === 'success') {
+        let cellDetails = null;
+        if (currentResults && currentResults.cells) {
+          cellDetails = currentResults.cells.find(c => c.cell_id === cellId);
+        }
+        
+        popupContent += `
+          🌾 Урожайность: <strong>${yieldValue.toFixed(2)} т/га</strong><br>
+          📍 Покрытие: ${coverage}%
+        `;
+        
+        if (cellDetails && cellDetails.yield) {
+          popupContent += `<br>🌱 Свежая масса: ${cellDetails.yield.fresh_yield_t_ha} т/га`;
+        }
+      } else {
+        popupContent += `⚠️ Ошибка обработки`;
+      }
+      
+      popupElement.innerHTML = popupContent;
+      popupElement.style.display = 'block';
+      popup.setPosition(event.coordinate);
+    } else {
+      popupElement.style.display = 'none';
+    }
+  });
+  
+  map.on('pointermove', function(event) {
+    const hit = map.hasFeatureAtPixel(event.pixel);
+    map.getTargetElement().style.cursor = hit ? 'pointer' : '';
+  });
+  
+</script>
+
+</body>
+</html>

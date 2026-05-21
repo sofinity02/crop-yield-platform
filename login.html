@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Вход - Crop Yield</title>
+  
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    
+    .auth-container {
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+      max-width: 400px;
+      width: 100%;
+      overflow: hidden;
+    }
+    
+    .auth-header {
+      background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%);
+      color: white;
+      padding: 30px;
+      text-align: center;
+    }
+    
+    .auth-header h1 {
+      font-size: 28px;
+      margin-bottom: 5px;
+    }
+    
+    .auth-header p {
+      font-size: 14px;
+      opacity: 0.9;
+    }
+    
+    .auth-tabs {
+      display: flex;
+      border-bottom: 1px solid #ddd;
+    }
+    
+    .auth-tab {
+      flex: 1;
+      padding: 15px;
+      text-align: center;
+      cursor: pointer;
+      background: #f5f5f5;
+      border: none;
+      font-size: 15px;
+      font-weight: bold;
+      transition: all 0.3s;
+    }
+    
+    .auth-tab.active {
+      background: white;
+      color: #4CAF50;
+      border-bottom: 3px solid #4CAF50;
+    }
+    
+    .auth-body {
+      padding: 30px;
+    }
+    
+    .form-group {
+      margin-bottom: 20px;
+    }
+    
+    .form-group label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: bold;
+      font-size: 14px;
+      color: #333;
+    }
+    
+    .form-group input {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+      transition: border 0.3s;
+    }
+    
+    .form-group input:focus {
+      outline: none;
+      border-color: #4CAF50;
+    }
+    
+    .btn-submit {
+      width: 100%;
+      padding: 14px;
+      background: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    
+    .btn-submit:hover {
+      background: #45a049;
+    }
+    
+    .error-message {
+      background: #ffebee;
+      color: #c62828;
+      padding: 12px;
+      border-radius: 6px;
+      margin-bottom: 15px;
+      font-size: 14px;
+      display: none;
+    }
+    
+    .tab-content {
+      display: none;
+    }
+    
+    .tab-content.active {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+
+<div class="auth-container">
+  <div class="auth-header">
+    <h1>🌾 Crop Yield</h1>
+    <p>Платформа моделирования урожайности</p>
+  </div>
+  
+  <div class="auth-tabs">
+    <button class="auth-tab active" onclick="switchTab('login')">Вход</button>
+    <button class="auth-tab" onclick="switchTab('register')">Регистрация</button>
+  </div>
+  
+  <div class="auth-body">
+    
+    <!-- Вход -->
+    <div id="login-tab" class="tab-content active">
+      <div id="login-error" class="error-message"></div>
+      
+      <form onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label>Имя пользователя</label>
+          <input type="text" id="login-username" required autocomplete="username">
+        </div>
+        
+        <div class="form-group">
+          <label>Пароль</label>
+          <input type="password" id="login-password" required autocomplete="current-password">
+        </div>
+        
+        <button type="submit" class="btn-submit">Войти</button>
+      </form>
+    </div>
+    
+    <!-- Регистрация -->
+    <div id="register-tab" class="tab-content">
+      <div id="register-error" class="error-message"></div>
+      
+      <form onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" id="register-email" required autocomplete="email">
+        </div>
+        
+        <div class="form-group">
+          <label>Имя пользователя</label>
+          <input type="text" id="register-username" required autocomplete="username">
+        </div>
+        
+        <div class="form-group">
+          <label>Пароль</label>
+          <input type="password" id="register-password" required minlength="6" autocomplete="new-password">
+        </div>
+        
+        <button type="submit" class="btn-submit">Зарегистрироваться</button>
+      </form>
+    </div>
+    
+  </div>
+</div>
+
+<script>
+  const API_URL = 'http://127.0.0.1:8000/api';
+  
+  // Переключение вкладок
+  function switchTab(tab) {
+    document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    
+    if (tab === 'login') {
+      document.querySelectorAll('.auth-tab')[0].classList.add('active');
+      document.getElementById('login-tab').classList.add('active');
+    } else {
+      document.querySelectorAll('.auth-tab')[1].classList.add('active');
+      document.getElementById('register-tab').classList.add('active');
+    }
+  }
+  
+  // Обработка входа
+  async function handleLogin(event) {
+    event.preventDefault();
+    
+    const username = document.getElementById('login-username').value;
+    const password = document.getElementById('login-password').value;
+    const errorDiv = document.getElementById('login-error');
+    
+    try {
+      const formData = new URLSearchParams();
+      formData.append('username', username);
+      formData.append('password', password);
+      
+      const response = await fetch(`${API_URL}/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: formData
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Ошибка входа');
+      }
+      
+      const data = await response.json();
+      localStorage.setItem('auth_token', data.access_token);
+      
+      window.location.href = 'dashboard.html';
+      
+    } catch (error) {
+      errorDiv.textContent = error.message;
+      errorDiv.style.display = 'block';
+    }
+  }
+  
+  // Обработка регистрации
+  async function handleRegister(event) {
+    event.preventDefault();
+    
+    const email = document.getElementById('register-email').value;
+    const username = document.getElementById('register-username').value;
+    const password = document.getElementById('register-password').value;
+    const errorDiv = document.getElementById('register-error');
+    
+    try {
+      const response = await fetch(`${API_URL}/register`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, username, password })
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Ошибка регистрации');
+      }
+      
+      alert('✅ Регистрация успешна! Теперь войдите в систему.');
+      switchTab('login');
+      document.getElementById('login-username').value = username;
+      
+    } catch (error) {
+      errorDiv.textContent = error.message;
+      errorDiv.style.display = 'block';
+    }
+  }
+  
+  // Проверка: если уже авторизован, перенаправляем в кабинет
+  if (localStorage.getItem('auth_token')) {
+    window.location.href = 'dashboard.html';
+  }
+</script>
+
+</body>
+</html>

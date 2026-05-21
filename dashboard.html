@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Личный кабинет - Crop Yield</title>
+  
+  <!-- Shapefile.js для чтения .shp файлов -->
+<!-- <script src="shapefile.js"></script> -->
+
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f5f5;
+    }
+    
+    .navbar {
+      background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%);
+      color: white;
+      padding: 15px 30px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    .navbar h1 {
+      font-size: 24px;
+    }
+    
+    .navbar .user-info {
+      display: flex;
+      gap: 20px;
+      align-items: center;
+    }
+    
+    .navbar button {
+      background: rgba(255,255,255,0.2);
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    
+    .navbar button:hover {
+      background: rgba(255,255,255,0.3);
+    }
+    
+    .container {
+      max-width: 1200px;
+      margin: 30px auto;
+      padding: 0 20px;
+    }
+    
+    .section {
+      background: white;
+      border-radius: 8px;
+      padding: 25px;
+      margin-bottom: 25px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    .section h2 {
+      font-size: 20px;
+      margin-bottom: 15px;
+      color: #333;
+    }
+    
+    .btn {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: background 0.3s;
+    }
+    
+    .btn:hover {
+      background: #45a049;
+    }
+    
+    .btn-secondary {
+      background: #2196F3;
+    }
+    
+    .btn-secondary:hover {
+      background: #0b7dda;
+    }
+    
+    .btn-danger {
+      background: #f44336;
+    }
+    
+    .btn-danger:hover {
+      background: #da190b;
+    }
+    
+    .fields-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 20px;
+      margin-top: 20px;
+    }
+    
+    .field-card {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 20px;
+      background: white;
+      transition: box-shadow 0.3s;
+      cursor: pointer;
+    }
+    
+    .field-card:hover {
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    
+    .field-card h3 {
+      font-size: 18px;
+      margin-bottom: 10px;
+      color: #333;
+    }
+    
+    .field-card .meta {
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 5px;
+    }
+    
+    .field-card .actions {
+      margin-top: 15px;
+      display: flex;
+      gap: 10px;
+    }
+    
+    .field-card .actions button {
+      flex: 1;
+      padding: 8px;
+      font-size: 13px;
+    }
+    
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 15px;
+    }
+    
+    table th {
+      background: #f5f5f5;
+      padding: 12px;
+      text-align: left;
+      font-size: 13px;
+      border-bottom: 2px solid #ddd;
+    }
+    
+    table td {
+      padding: 12px;
+      border-bottom: 1px solid #eee;
+      font-size: 13px;
+    }
+    
+    table tr:hover {
+      background: #f9f9f9;
+    }
+    
+    .empty-state {
+      text-align: center;
+      padding: 40px;
+      color: #999;
+    }
+    
+    .modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.5);
+      z-index: 1000;
+      justify-content: center;
+      align-items: center;
+    }
+    
+    .modal-content {
+      background: white;
+      border-radius: 8px;
+      padding: 30px;
+      max-width: 500px;
+      width: 90%;
+    }
+    
+    .modal-content h2 {
+      margin-bottom: 20px;
+    }
+    
+    .form-group {
+      margin-bottom: 15px;
+    }
+    
+    .form-group label {
+      display: block;
+      margin-bottom: 5px;
+      font-weight: bold;
+      font-size: 14px;
+    }
+    
+    .form-group input {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 14px;
+    }
+    
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    
+    .modal-actions button {
+      flex: 1;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Навбар -->
+<div class="navbar">
+  <h1>🌾 Crop Yield Platform</h1>
+  <div class="user-info">
+    <span id="username-display">Загрузка...</span>
+    <button onclick="logout()">Выйти</button>
+  </div>
+</div>
+
+<!-- Основной контент -->
+<div class="container">
+  
+  <!-- Быстрые действия -->
+  <div class="section">
+    <h2>Быстрые действия</h2>
+<div style="display: flex; gap: 10px; margin-bottom: 30px;">
+  <button class="btn" onclick="window.location.href='index.html'">
+    Создать новое поле
+  </button>
+  <button class="btn btn-secondary" onclick="document.getElementById('geojson-upload').click()">
+    Загрузить GeoJSON
+  </button>
+</div>
+
+<!-- Скрытый input для загрузки файла -->
+<input type="file" id="geojson-upload" accept=".json,.geojson" style="display: none;">
+<input type="file" id="shapefile-upload" accept=".zip" style="display: none;">
+
+  </div>
+  
+  <!-- Мои поля -->
+  <div class="section">
+    <h2>Мои поля <span id="fields-count" style="color: #999; font-size: 16px;"></span></h2>
+    <div id="fields-container" class="fields-grid">
+      <div class="empty-state">Загрузка...</div>
+    </div>
+  </div>
+  
+  <!-- Последние симуляции -->
+  <div class="section">
+    <h2>Недавние симуляции</h2>
+    <div id="simulations-container">
+      <div class="empty-state">Загрузка...</div>
+    </div>
+  </div>
+  
+<!-- ==================== СРАВНЕНИЕ СЦЕНАРИЕВ ==================== -->
+<div id="comparison-section" style="display: none; margin-top: 30px;">
+  <div class="card">
+    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+      <h3><i class="fas fa-balance-scale"></i> Сравнение сценариев</h3>
+      <button onclick="closeComparison()" class="btn-secondary" style="padding: 8px 15px;">
+        <i class="fas fa-times"></i> Закрыть
+      </button>
+    </div>
+    
+    <div class="card-body">
+      <!-- Таблица сравнения -->
+      <div id="comparison-table-container"></div>
+      
+      <!-- Графики сравнения -->
+      <div id="comparison-charts" style="margin-top: 30px;"></div>
+    </div>
+  </div>
+</div>
+
+
+</div>
+
+<!-- Модальное окно: Детали поля -->
+<div id="field-details-modal" class="modal">
+  <div class="modal-content" style="max-width: 800px;">
+    <h2 id="field-modal-title">Поле</h2>
+    <div id="field-modal-content"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeFieldModal()">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- Модальное окно: Детали симуляции -->
+<div id="simulation-details-modal" class="modal">
+  <div class="modal-content" style="max-width: 900px;">
+    <h2>Детали симуляции</h2>
+    <div id="simulation-modal-content"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeSimulationModal()">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API_URL = 'http://127.0.0.1:8000/api';
+  let currentUser = null;
+  let authToken = localStorage.getItem('auth_token');
+  
+  // Проверка авторизации при загрузке
+  window.onload = async function() {
+    if (!authToken) {
+      window.location.href = 'login.html';
+      return;
+    }
+    
+    try {
+      await loadUserInfo();
+      await loadFields();
+      await loadRecentSimulations();
+    } catch (error) {
+      console.error('Ошибка загрузки данных:', error);
+      if (error.message.includes('401')) {
+        logout();
+      }
+    }
+  };
+  
+  // Загрузка информации о пользователе
+  async function loadUserInfo() {
+    const response = await fetch(`${API_URL}/me`, {
+      headers: {
+        'Authorization': `Bearer ${authToken}`
+      }
+    });
+    
+    if (!response.ok) {
+      throw new Error(`${response.status}`);
+    }
+    
+    currentUser = await response.json();
+    document.getElementById('username-display').textContent = `👤 ${currentUser.username}`;
+  }
+  
+  // Загрузка списка полей
+  async function loadFields() {
+    try {
+      const response = await fetch(`${API_URL}/fields`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) {
+        throw new Error(`${response.status}`);
+      }
+      
+      const fields = await response.json();
+      const container = document.getElementById('fields-container');
+      
+      if (fields.length === 0) {
+        container.innerHTML = '<div class="empty-state">У вас пока нет полей. Создайте первое поле!</div>';
+        document.getElementById('fields-count').textContent = '';
+        return;
+      }
+      
+      document.getElementById('fields-count').textContent = `(${fields.length})`;
+      
+      container.innerHTML = fields.map(field => `
+        <div class="field-card">
+          <h3>${field.name}</h3>
+          <div class="meta">📍 Площадь: ${field.area_km2} км²</div>
+          <div class="meta">📅 Создано: ${new Date(field.created_at).toLocaleDateString('ru-RU')}</div>
+          <div class="meta">🔬 Симуляций: ${field.simulations_count || 0}</div>
+          <div class="actions">
+            <button class="btn btn-secondary" onclick="viewFieldDetails(${field.id})">
+              Детали
+            </button>
+            <button class="btn" onclick="runNewSimulation(${field.id})">
+              Запустить
+            </button>
+            <button 
+              class="btn btn-danger" 
+              style="background: #f44336; padding: 6px; font-size: 12px;" 
+              onclick="deleteField(${field.id}, '${field.name.replace(/'/g, "\\'")}')"
+            >
+              🗑️
+            </button>
+          </div>
+        </div>
+      `).join('');
+    } catch (error) {
+      console.error('Ошибка loadFields:', error);
+      document.getElementById('fields-container').innerHTML = 
+        '<div class="empty-state">Ошибка загрузки полей</div>';
+    }
+  }
+  
+  // Загрузка последних симуляций
+  async function loadRecentSimulations() {
+    try {
+      const fieldsResponse = await fetch(`${API_URL}/fields`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!fieldsResponse.ok) throw new Error('Ошибка загрузки полей');
+      
+      const fields = await fieldsResponse.json();
+      
+      let allSimulations = [];
+      
+      for (const field of fields) {
+        try {
+          const simResponse = await fetch(`${API_URL}/fields/${field.id}/simulations`, {
+            headers: {
+              'Authorization': `Bearer ${authToken}`
+            }
+          });
+          
+          if (simResponse.ok) {
+            const sims = await simResponse.json();
+            sims.forEach(sim => {
+              allSimulations.push({
+                ...sim,
+                field_name: field.name,
+                field_id: field.id
+              });
+            });
+          }
+        } catch (err) {
+          console.error(`Ошибка загрузки симуляций для поля ${field.id}:`, err);
+        }
+      }
+      
+      allSimulations.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      const recentSims = allSimulations.slice(0, 10);
+      
+      const container = document.getElementById('simulations-container');
+      
+      if (recentSims.length === 0) {
+        container.innerHTML = '<div class="empty-state">Симуляций пока нет</div>';
+        return;
+      }
+      
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Дата</th>
+              <th>Поле</th>
+              <th>Культура</th>
+              <th>Урожайность (т/га)</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${recentSims.map(sim => `
+              <tr>
+                <td>${new Date(sim.created_at).toLocaleDateString('ru-RU')}</td>
+                <td>${sim.field_name}</td>
+                <td>${sim.crop_type}</td>
+                <td style="text-align: right; font-weight: bold; color: #1B5E20;">
+                  ${sim.avg_dry_yield}
+                </td>
+                <td style="text-align: center;">
+                  <button 
+                    class="btn btn-secondary" 
+                    style="padding: 5px 10px; font-size: 12px; margin: 0;" 
+                    onclick="viewSimulationDetails(${sim.id})"
+                  >
+                    Подробно
+                  </button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+      
+    } catch (error) {
+      console.error('Ошибка loadRecentSimulations:', error);
+      document.getElementById('simulations-container').innerHTML = 
+        '<div class="empty-state">Ошибка загрузки симуляций</div>';
+    }
+  }
+  
+  // Просмотр деталей поля
+  async function viewFieldDetails(fieldId) {
+    try {
+      const response = await fetch(`${API_URL}/fields/${fieldId}`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) throw new Error('Ошибка загрузки');
+      
+      const field = await response.json();
+      
+      const simResponse = await fetch(`${API_URL}/fields/${fieldId}/simulations`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      const simulations = simResponse.ok ? await simResponse.json() : [];
+      
+      document.getElementById('field-modal-title').textContent = field.name;
+      
+      let simulationsHTML = '';
+      if (simulations.length > 0) {
+        simulationsHTML = `
+          <h3 style="margin-top: 20px; margin-bottom: 10px;">История симуляций (${simulations.length}):</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Дата</th>
+                <th>Культура</th>
+                <th>Урожайность (т/га)</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${simulations.map(sim => `
+                <tr>
+                  <td>${new Date(sim.created_at).toLocaleDateString('ru-RU')}</td>
+                  <td>${sim.crop_type}</td>
+                  <td><strong>${sim.avg_dry_yield}</strong></td>
+                  <td>
+                    <button class="btn btn-secondary" style="padding: 5px 10px; font-size: 12px;" onclick="viewSimulationDetails(${sim.id})">
+                      Подробно
+                    </button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      } else {
+        simulationsHTML = '<p style="margin-top: 20px; color: #999;">Симуляций пока нет</p>';
+      }
+      
+      document.getElementById('field-modal-content').innerHTML = `
+        <div style="margin-bottom: 15px;">
+          <strong>Площадь:</strong> ${field.area_km2} км²<br>
+          <strong>Создано:</strong> ${new Date(field.created_at).toLocaleString('ru-RU')}
+        </div>
+        ${simulationsHTML}
+      `;
+      
+      document.getElementById('field-details-modal').style.display = 'flex';
+      
+    } catch (error) {
+      console.error('Ошибка viewFieldDetails:', error);
+      alert('Ошибка загрузки деталей поля: ' + error.message);
+    }
+  }
+  
+  // Просмотр деталей симуляции
+  async function viewSimulationDetails(simulationId) {
+    try {
+      const response = await fetch(`${API_URL}/simulations/${simulationId}`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) throw new Error('Ошибка загрузки');
+      
+      const sim = await response.json();
+      
+      const irrigationNames = {
+        0: 'Богарное (без орошения)',
+        1: 'Полное орошение',
+        3: 'Дефицитное орошение'
+      };
+      
+      let cellsHTML = '';
+      if (sim.cells_data && sim.cells_data.length > 0) {
+        cellsHTML = `
+          <h3 style="margin-top: 20px; margin-bottom: 10px;">Детали по ячейкам:</h3>
+          <div style="max-height: 300px; overflow-y: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>№</th>
+                  <th>Координаты</th>
+                  <th>Урожайность (т/га)</th>
+                  <th>Статус</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sim.cells_data.map((cell, idx) => `
+                  <tr>
+                    <td>${idx + 1}</td>
+                    <td>${cell.location.lat.toFixed(4)}, ${cell.location.lon.toFixed(4)}</td>
+                    <td>${cell.status === 'success' ? '<strong>' + cell.yield.dry_yield_t_ha + '</strong>' : '—'}</td>
+                    <td>${cell.status === 'success' ? '✅' : '❌'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+      
+      document.getElementById('simulation-modal-content').innerHTML = `
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px;">
+          <div>
+            <strong>Культура:</strong> ${sim.crop_type}<br>
+            <strong>Почва:</strong> ${sim.soil_type}<br>
+            <strong>Орошение:</strong> ${irrigationNames[sim.irrigation_method] || 'Неизвестно'}
+          </div>
+          <div>
+            <strong>Период:</strong> ${sim.start_date} → ${sim.end_date}<br>
+            <strong>Дата запуска:</strong> ${new Date(sim.created_at).toLocaleString('ru-RU')}
+          </div>
+        </div>
+        
+        <div style="padding: 15px; background: #E8F5E9; border-radius: 6px; margin-bottom: 20px;">
+          <strong style="color: #2E7D32;">Средняя урожайность:</strong><br>
+          <span style="font-size: 24px; font-weight: bold; color: #1B5E20;">${sim.avg_dry_yield} т/га</span>
+          <span style="color: #666; margin-left: 10px;">(свежая: ${sim.avg_fresh_yield} т/га)</span><br>
+          <small style="color: #666;">Обработано: ${sim.successful_cells} из ${sim.total_cells} ячеек</small>
+        </div>
+        
+        ${cellsHTML}
+      `;
+      
+      document.getElementById('simulation-details-modal').style.display = 'flex';
+      
+    } catch (error) {
+      console.error('Ошибка viewSimulationDetails:', error);
+      alert('Ошибка загрузки деталей симуляции: ' + error.message);
+    }
+  }
+  
+  function closeFieldModal() {
+    document.getElementById('field-details-modal').style.display = 'none';
+  }
+  
+  function closeSimulationModal() {
+    document.getElementById('simulation-details-modal').style.display = 'none';
+  }
+  
+  async function runNewSimulation(fieldId) {
+    try {
+      const response = await fetch(`${API_URL}/fields/${fieldId}`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) throw new Error('Ошибка загрузки поля');
+      
+      const field = await response.json();
+      
+      localStorage.setItem('field_geometry', JSON.stringify(field.geometry));
+      localStorage.setItem('field_name', field.name);
+      
+      window.location.href = `index.html?field_id=${fieldId}`;
+      
+    } catch (error) {
+      alert('Ошибка загрузки поля: ' + error.message);
+    }
+  }
+  
+  async function deleteField(fieldId, fieldName) {
+    if (!confirm(`Вы уверены, что хотите удалить поле "${fieldName}"?\n\nВсе симуляции для этого поля также будут удалены.`)) {
+      return;
+    }
+    
+    try {
+      const response = await fetch(`${API_URL}/fields/${fieldId}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Ошибка удаления');
+      }
+      
+      alert('✅ Поле успешно удалено');
+      
+      await loadFields();
+      await loadRecentSimulations();
+      
+    } catch (error) {
+      console.error('Ошибка deleteField:', error);
+      alert('❌ Ошибка удаления поля: ' + error.message);
+    }
+  }
+  
+  function logout() {
+    localStorage.removeItem('auth_token');
+    window.location.href = 'login.html';
+  }
+  
+// ========== ЗАГРУЗКА GEOJSON (ИСПРАВЛЕННАЯ ВЕРСИЯ) ==========
+
+document.getElementById('geojson-upload').addEventListener('change', async function(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  
+  try {
+    const fileContent = await file.text();
+    const geojson = JSON.parse(fileContent);
+    
+    // Извлекаем первую фичу
+    let feature;
+    if (geojson.type === 'FeatureCollection') {
+      if (!geojson.features || geojson.features.length === 0) {
+        throw new Error('FeatureCollection пуста');
+      }
+      feature = geojson.features[0];
+    } else if (geojson.type === 'Feature') {
+      feature = geojson;
+    } else {
+      throw new Error('Неподдерживаемый тип GeoJSON');
+    }
+    
+    //  Обработка MultiPolygon
+    if (feature.geometry.type === 'MultiPolygon') {
+      // Конвертируем MultiPolygon в Polygon (берём первую часть)
+      feature.geometry = {
+        type: 'Polygon',
+        coordinates: feature.geometry.coordinates[0]
+      };
+    }
+    
+    // Валидация
+    if (feature.geometry.type !== 'Polygon') {
+      throw new Error(`Неподдерживаемый тип геометрии: ${feature.geometry.type}`);
+    }
+    
+    if (!feature.geometry.coordinates || feature.geometry.coordinates.length === 0) {
+      throw new Error('Отсутствуют координаты');
+    }
+    
+    const fieldName = prompt('Введите название поля:', file.name.replace('.geojson', '').replace('.json', ''));
+    
+    if (!fieldName) {
+      throw new Error('Необходимо указать название поля');
+    }
+    
+    const loadingMsg = showLoading('Создание поля...');
+    
+    const response = await fetch(`${API_URL}/fields`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${authToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        name: fieldName,
+        geojson: feature
+      })
+    });
+    
+    hideLoading(loadingMsg);
+    
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.detail || 'Ошибка создания поля');
+    }
+    
+    const fieldData = await response.json();
+    
+    alert(`✅ Поле "${fieldName}" создано!\n\nПлощадь: ${fieldData.area_km2.toFixed(2)} км²`);
+    
+    await loadFields();
+    await loadRecentSimulations();
+    event.target.value = '';
+    
+  } catch (error) {
+    console.error('Ошибка загрузки GeoJSON:', error);
+    alert('❌ Ошибка загрузки файла:\n\n' + error.message);
+    hideLoading();
+    event.target.value = '';
+  }
+});
+  // Вспомогательные функции для индикатора загрузки
+  function showLoading(text = 'Загрузка...') {
+    const loadingMsg = document.createElement('div');
+    loadingMsg.id = 'loading-overlay';
+    loadingMsg.style.cssText = `
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      color: white;
+      font-size: 20px;
+    `;
+    loadingMsg.innerHTML = `
+      <div style="text-align: center;">
+        <div style="font-size: 48px; margin-bottom: 20px;">⏳</div>
+        <div>${text}</div>
+      </div>
+    `;
+    document.body.appendChild(loadingMsg);
+    return loadingMsg;
+  }
+  
+  function hideLoading(element) {
+    const el = element || document.getElementById('loading-overlay');
+    if (el && el.parentNode) {
+      el.parentNode.removeChild(el);
+    }
+  }
+  
+</script>
+
+</body>
+</html>
