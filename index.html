@@ -51,7 +51,7 @@
       position: absolute;
       top: 10px;
       left: 10px;
-      background: white;
+      background: rgb(255, 255, 255);
       border: none;
       padding: 10px 14px;
       border-radius: 8px;
@@ -61,6 +61,8 @@
       font-size: 18px;
       transition: left 0.3s ease;
       width: auto;
+      color: #000;
+
     }
     
     .toggle-panel-btn.panel-open {
@@ -144,6 +146,7 @@
       margin-top: 8px;
       padding-top: 8px;
       border-top: 1px solid #ddd;
+      display: none;
     }
     
     .layer-switcher label {
@@ -192,7 +195,7 @@
   <div style="background: white; position: absolute; top: 10px; right: 10px; width: 450px; max-height: 90vh; overflow-y: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); z-index: 200;">
     
     <div style="padding: 15px; background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%); color: white; border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center;">
-      <h3 style="margin: 0; font-size: 18px;">📊 Результаты симуляции</h3>
+      <h3 style="margin: 0; font-size: 18px;">Результаты симуляции</h3>
       <button id="close-results" style="background: none; border: none; color: white; font-size: 24px; cursor: pointer; line-height: 1; padding: 0; width: auto; margin: 0;">&times;</button>
     </div>
 
@@ -207,10 +210,10 @@
 
     <div style="padding: 15px; border-top: 1px solid #ddd; display: flex; gap: 10px;">
       <button id="export-csv" style="flex: 1; padding: 10px; background: #2196F3; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; margin: 0;">
-        📥 CSV
+        CSV
       </button>
       <button id="export-json" style="flex: 1; padding: 10px; background: #FF9800; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; margin: 0;">
-        📄 JSON
+        JSON
       </button>
     </div>
 
@@ -218,7 +221,7 @@
 </div>
 
 <!-- Легенда -->
-<div id="legend" style="display: none; position: absolute; bottom: 20px; left: 20px; background: white; padding: 12px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); z-index: 100;">
+<div id="legend" style="display: none; position: absolute; bottom: 20px; right: 20px; background: white; padding: 12px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); z-index: 100;">
   <div style="font-weight: bold; font-size: 12px; margin-bottom: 8px;">Урожайность (т/га)</div>
   <div style="display: flex; align-items: center; gap: 8px;">
     <div style="width: 150px; height: 20px; background: linear-gradient(to right, rgb(255,0,0), rgb(255,255,0), rgb(0,255,0)); border-radius: 3px;"></div>
@@ -230,12 +233,12 @@
   </div>
 </div>
 
-<!-- Модальное окно: История симуляций -->
+<!-- Модальное окно: Сравнение сценариев -->
 <div id="history-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 300; overflow-y: auto;">
   <div style="background: white; margin: 50px auto; max-width: 900px; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
     
     <div style="padding: 20px; background: linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%); color: white; border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center;">
-      <h2 style="margin: 0; font-size: 20px;">📜 История симуляций</h2>
+      <h2 style="margin: 0; font-size: 20px;">Сравнение сценариев</h2>
       <button id="close-history-modal" style="background: none; border: none; color: white; font-size: 28px; cursor: pointer; line-height: 1; padding: 0; width: auto; margin: 0;">&times;</button>
     </div>
     
@@ -252,6 +255,42 @@
 <script src="https://cdn.jsdelivr.net/npm/ol@v9.1.0/dist/ol.js"></script>
 
 <script>
+  const CROP_RU = {
+  'Wheat':    'Пшеница',
+  'Maize':    'Кукуруза',
+  'Soybean':  'Соя',
+  'Barley':   'Ячмень',
+  'Potato':   'Картофель',
+  'Sorghum':  'Сорго',
+  'SugarBeet':'Сахарная свёкла',
+  'Sunflower':'Подсолнечник',
+  'Tomato':   'Помидор',
+  'CustomMaize': 'Кукуруза (кастомная, поле №5)'
+
+};
+
+const SOIL_RU = {
+  'Sand':          'Песчаная почва',
+  'LoamySand':     'Супесчаная почва',
+  'SandyLoam':     'Песчаный суглинок',
+  'Loam':          'Суглинок',
+  'SiltLoam':      'Илистый суглинок',
+  'SandyClay':     'Песчано-глинистая почва',
+  'SiltClayLoam':  'Илисто-глинистый суглинок',
+  'ClayLoam':      'Глинистый суглинок (чернозем)',
+  'Clay':          'Глинистая почва',
+  'Silt':          'Илистая почва',
+  'SandyClayLoam': 'Песчано-глининистая почва',
+  'SiltClay':       'Илисто-глинистая почва',
+  'custom': 'Почва поля №5 (кастомный профиль)'
+
+};
+
+// Если ключа нет в словаре — вернём то, что пришло (защита от опечаток в базе)
+const cropRu = v => CROP_RU[v] || v;
+const soilRu = v => SOIL_RU[v] || v;
+
+
   // ========== ИНИЦИАЛИЗАЦИЯ ==========
   
   const API_URL = 'http://127.0.0.1:8000/api';
@@ -272,7 +311,7 @@
   
   const osmLayer = new ol.layer.Tile({
     source: new ol.source.OSM(),
-    visible: true
+    visible: false
   });
   
   const satelliteLayer = new ol.layer.Tile({
@@ -288,7 +327,7 @@
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       maxZoom: 19
     }),
-    visible: false
+    visible: true
   });
   
   const hybridLabels = new ol.layer.Tile({
@@ -296,7 +335,7 @@
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
       maxZoom: 19
     }),
-    visible: false
+    visible: true
   });
   
   const drawSource = new ol.source.Vector();
@@ -349,11 +388,38 @@
     target: 'map',
     layers: [osmLayer, satelliteLayer, hybridSatellite, hybridLabels, cellsLayer, drawLayer],
     view: new ol.View({
-      center: ol.proj.fromLonLat([24.1052, 56.9496]),
+      center: ol.proj.fromLonLat([46.0342, 51.5336]),
       zoom: 12
+      
     })
+    
   });
   
+  // ========== ЗАГРУЗКА ФАЙЛА С МЕТЕОДАННЫМИ (КРОМЕ ЕТ/PET) ==========
+// логика переключения и парсинга файла
+
+// let parsedCustomWeather = null;
+
+function toggleCustomWeatherInput() {
+  const weatherSourceSelect = document.getElementById('weather-source-select');
+  const customWeatherBlock = document.getElementById('custom-weather-block');
+
+  if (!weatherSourceSelect || !customWeatherBlock) return;
+
+  if (weatherSourceSelect.value === 'custom') {
+    customWeatherBlock.style.display = 'block';
+  } else {
+    customWeatherBlock.style.display = 'none';
+  }
+}
+
+const weatherSourceSelect = document.getElementById('weather-source-select');
+if (weatherSourceSelect) {
+  weatherSourceSelect.addEventListener('change', toggleCustomWeatherInput);
+  toggleCustomWeatherInput(); // чтобы состояние выставилось сразу при загрузке страницы
+}
+
+
   // ========== ЗАГРУЗКА СУЩЕСТВУЮЩЕГО ПОЛЯ ==========
   
   async function loadExistingField() {
@@ -419,63 +485,118 @@
       <div class="control-group">
         <label>Культура:</label>
         <select id="crop-select">
-          <option value="Wheat">🌾 Пшеница</option>
-          <option value="Maize">🌽 Кукуруза</option>
-          <option value="Cotton">☁️ Хлопок</option>
+          <option value="Potato">Картофель</option>
+          <option value="Maize">Кукуруза</option>
+          <option value="CustomMaize">Кукуруза (кастомная, поле №5)</option>
+          <option value="Sunflower">Подсолнечник</option>
+          <option value="Tomato">Помидор</option>
+          <option value="Wheat">Пшеница</option>
+          <option value="SugarBeet">Сахарная свёкла</option>
+          <option value="Soybean">Соя</option>
+          <option value="Sorghum">Сорго</option>
+          <option value="Barley">Ячмень</option>
         </select>
       </div>
 
       <div class="control-group">
         <label>Тип почвы:</label>
         <select id="soil-select">
-          <option value="Sand">🏖️ Песок</option>
-          <option value="LoamySand">🏝️ Супесь</option>
-          <option value="SandyLoam" selected>🌾 Суглинок</option>
-          <option value="Loam">🌱 Средний</option>
-          <option value="SiltLoam">🌿 Пылеватый</option>
-          <option value="SandyClay">🧱 Глинист.</option>
-          <option value="SiltyClayLoam">🏔️ Тяжёлый</option>
-          <option value="ClayLoam">⛰️ Глина</option>
-          <option value="Clay">🪨 Тяж. глина</option>
+          <option value="Clay">Глинистая почва</option>
+          <option value="ClayLoam">Глинистый суглинок</option>
+          <option value="Loam">Суглинок</option>
+          <option value="LoamySand">Супесчаная почва</option>
+          <option value="Sand">Песчаная почва</option>
+          <option value="SandyClay">Песчано-глинистая почва</option>
+          <option value="SandyClayLoam">Песчано-глининистая почва</option>
+          <option value="SandyLoam">Песчаный суглинок</option>
+          <option value="Silt">Илистая почва</option>
+          <option value="SiltClayLoam">Илисто-глинистый суглинок</option>
+          <option value="SiltLoam">Илистый суглинок</option>
+          <option value="SiltClay">Илисто-глинистая почва</option>
+          <option value="ClayLoam">Чернозём</option>
+          <option value="custom">Почва поля №5 (кастомный профиль)</option>
         </select>
       </div>
+
+        <div class="control-group">
+          <label for="weather-source-select">Источник метеоданных:</label>
+          <select id="weather-source-select" class="form-control" onchange="toggleCustomWeatherInput()">
+            <option value="openmeteo" selected>Open-Meteo (API)</option>
+            <option value="custom">Пользовательский файл (.txt)</option>
+          </select>
+          <small style="color: #666;">
+          Open‑Meteo — автоматический запрос по координатам выделенного поля.<br>
+          Пользовательский файл — загрузите собственные суточные метеоданные в описанном выше формате.
+          </small>
+        </div>
+
+      <!-- Скрытый блок для загрузки файла, показывается только если выбран "custom" -->
+      <div class="control-group" id="custom-weather-block" style="display: none; border: 1px dashed #ccc; padding: 10px; border-radius: 5px;">
+        <label>Загрузите файл метеоданных:</label>
+        <input type="file" id="custom-weather-file" accept=".txt,.csv" class="form-control">
+        <small style="color: #666;">
+        Формат txt-файла: Day, Month, Year, Tmin(C), Tmax(C), Prcp(mm), ET0(mm).
+        Столбец <code>ET0(mm)</code> необязателен: если он есть, эталонная
+        эвапотранспирация будет взята из файла и будет иметь приоритет над MODIS и Open‑Meteo.
+        Если столбца нет, ET0 будет получена из выбранного источника ниже.
+        </small>
+      </div>
+
+      <div class="control-group">
+      <label for="et-source-select">Источник данных по испарению (ET):</label>
+      <select id="et-source-select" class="form-control">
+          <option value="openmeteo" selected>Open-Meteo (по умолчанию)</option>
+          <option value="modis">MODIS (MOD16A2GF через GEE)</option>
+      </select>
+      <small style="color: #666;">
+  Источник ET0 используется только если в загруженном файле нет столбца <code>ET0(mm)</code>.
+  Если ET0 есть в файле, будут использованы именно эти значения.
+      </small>
+      </div>
+
 
       <div class="control-group">
         <label>Орошение:</label>
         <select id="irrigation-select">
-          <option value="0" selected>💧 Богарное</option>
-          <option value="1">🚿 Полное</option>
-          <option value="3">⛲ Дефицитное</option>
+          <option value="0" selected>Богарное</option>
+          <option value="3">Орошение по графику</option>
         </select>
-        <small>💡 Может увеличить урожай в 2-3 раза</small>
+        <small style="color: #666;">
+          При выборе «Орошение по графику» нужно загрузить файл с расписанием поливов.
+        </small>
+      </div>
+      <div class="control-group" id="irrigation-schedule-block"
+          style="display: none; border: 1px dashed #ccc; padding: 10px; border-radius: 5px;">
+        <label>Загрузите файл расписания поливов:</label>
+        <input type="file" id="irrigation-schedule-file" accept=".csv" class="form-control">
+        <small style="color: #666;">
+          Формат CSV: столбцы <code>Date</code>, <code>Depth</code>.
+          <br>Дата в формате <code>YYYY-MM-DD</code>, глубина/норма полива <code>Depth</code> в мм за полив.
+        </small>
       </div>
 
       <div class="control-group">
         <label>Период:</label>
         <div style="display: flex; gap: 3px; align-items: center;">
-          <input type="date" id="start-date" value="2023-04-01" max="2026-05-20">
+          <input type="date" id="start-date" value="2023-04-01" max="2026-05-21">
           <span style="font-size: 10px;">→</span>
-          <input type="date" id="end-date" value="2023-10-31" max="2026-05-20">
+          <input type="date" id="end-date" value="2023-10-31" max="2026-05-21">
         </div>
-        <small>💡 Пшеница: 150-200 дн</small>
       </div>
 
       <button id="run-simulation-btn" class="primary" disabled style="margin-top: 6px;">
-        🚀 Запустить симуляцию
+        Запустить симуляцию
       </button>
       
       <button id="show-history-btn" style="background: #9C27B0; display: none;">
-        📜 История
+        Сравнение сценариев
       </button>
 
       <div style="margin: 6px 0; border-top: 1px solid #ddd;"></div>
 
-      <button id="draw-btn">🖊️ Нарисовать поле</button>
-      <button id="cursor-btn" style="display:none;">👆 Режим курсора</button>
-      <button id="clear-btn" class="danger">🗑️ Очистить</button>
-      <button id="show-results-btn" style="display:none; background: #2196F3;">
-        📊 Результаты
-      </button>
+      <button id="draw-btn">Нарисовать поле</button>
+      <button id="cursor-btn" style="display:none;">Режим курсора</button>
+      <button id="clear-btn" class="danger">Очистить</button>
       <button onclick="window.location.href='dashboard.html'" style="background: #9E9E9E;">
         ← В кабинет
       </button>
@@ -483,23 +604,44 @@
       <div class="layer-switcher">
         <div style="font-weight: bold; margin-bottom: 4px; font-size: 11px;">Карта:</div>
         <label>
-          <input type="radio" name="basemap" value="osm" checked>
-          📍 Схема
+        <input type="radio" name="basemap" value="hybrid" checked>
+          Гибрид
         </label>
         <label>
           <input type="radio" name="basemap" value="satellite">
-          🛰️ Спутник
+          Спутник
         </label>
-        <label>
-          <input type="radio" name="basemap" value="hybrid">
-          🗺️ Гибрид
-        </label>
+
       </div>
     </div>
   `;
   
   document.getElementById('map').insertAdjacentHTML('beforeend', controlsHTML);
   
+  // ========== ПЕРЕКЛЮЧЕНИЕ БЛОКОВ С РАСПИСАНИЕМ ПОЛИВОВ ==========
+  function toggleIrrigationScheduleInput() {
+    const irrigationSelect = document.getElementById('irrigation-select');
+    const scheduleBlock = document.getElementById('irrigation-schedule-block');
+    if (!irrigationSelect || !scheduleBlock) return;
+
+    if (irrigationSelect.value === '3') {
+      scheduleBlock.style.display = 'block';
+    } else {
+      scheduleBlock.style.display = 'none';
+      const fileInput = document.getElementById('irrigation-schedule-file');
+      if (fileInput) {
+        fileInput.value = '';
+      }
+    }
+  }
+
+  // навешиваем обработчик после вставки controlsHTML
+  const irrigationSelectEl = document.getElementById('irrigation-select');
+  if (irrigationSelectEl) {
+    irrigationSelectEl.addEventListener('change', toggleIrrigationScheduleInput);
+    toggleIrrigationScheduleInput(); // выставить состояние при загрузке
+  }
+
   // ========== СВОРАЧИВАНИЕ/РАЗВОРАЧИВАНИЕ ПАНЕЛИ ==========
   
   const toggleBtn = document.getElementById('toggle-panel-btn');
@@ -646,7 +788,6 @@
     currentFieldGeometry = null;
     document.getElementById('results-panel').style.display = 'none';
     document.getElementById('legend').style.display = 'none';
-    document.getElementById('show-results-btn').style.display = 'none';
     document.getElementById('show-history-btn').style.display = 'none';
     runSimulationBtn.disabled = true;
     hideStatus();
@@ -665,29 +806,62 @@
     const irrigationMethod = document.getElementById('irrigation-select').value;
     const startDate = document.getElementById('start-date').value;
     const endDate = document.getElementById('end-date').value;
-    
+     
+    // выбор источника ET
+    const etSourceSelect = document.getElementById('et-source-select');
+    const etSource = etSourceSelect ? etSourceSelect.value : 'openmeteo';
+
+    // выбор источника метео 
+    const weatherSourceSelect = document.getElementById('weather-source-select');
+    const weatherSource = weatherSourceSelect ? weatherSourceSelect.value : 'openmeteo';
+
     try {
       runSimulationBtn.disabled = true;
       runSimulationBtn.textContent = '⏳ Обработка...';
       showStatus('Запуск симуляции...', 'info');
       
-      const response = await fetch(`${API_URL}/process-field`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`
-        },
-        body: JSON.stringify({ 
-          geojson: { type: 'Feature', geometry: currentFieldGeometry },
-          crop_type: cropType,
-          soil_type: soilType,
-          irrigation_method: irrigationMethod,
-          start_date: startDate,
-          end_date: endDate,
-          field_id: currentFieldId
-        })
-      });
+      // сейчас отправляем файл, до этого JSON
+      const formData = new FormData();
+      formData.append('geojson', JSON.stringify({ type: 'Feature', geometry: currentFieldGeometry }));
+      formData.append('crop_type', cropType);
+      formData.append('soil_type', soilType);
+      formData.append('irrigation_method', irrigationMethod);
+      formData.append('start_date', startDate);
+      formData.append('end_date', endDate);
+      formData.append('field_id', currentFieldId);
+      formData.append('et_source', etSource);
+      formData.append('local_source', weatherSource);
       
+      if (weatherSource === 'custom') {
+      const fileInput = document.getElementById('custom-weather-file');
+      const file = fileInput.files[0];
+
+      if (!file) {
+        throw new Error('Выберите txt-файл с климатическими данными');
+      }
+
+      formData.append('weather_file', file);
+    }
+
+    // irrigation_file
+    // файл с расписанием поливов (только если выбрано орошение по графику)
+    if (irrigationMethod === '3') {
+      const irrFileInput = document.getElementById('irrigation-schedule-file');
+      const irrFile = irrFileInput.files[0];
+      if (!irrFile) {
+        throw new Error('Выберите CSV-файл с расписанием поливов');
+      }
+      formData.append('irrigation_file', irrFile);
+    }
+
+    const response = await fetch(`${API_URL}/process-field`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${authToken}`
+      },
+      body: formData
+    });
+
       if (!response.ok) {
         const error = await response.json();
         throw new Error(error.detail || 'Ошибка обработки');
@@ -704,11 +878,11 @@
       alert('❌ Ошибка: ' + error.message);
     } finally {
       runSimulationBtn.disabled = false;
-      runSimulationBtn.textContent = '🚀 Запустить симуляцию';
+      runSimulationBtn.textContent = 'Запустить симуляцию';
     }
   };
   
-  // ========== ИСТОРИЯ СИМУЛЯЦИЙ ==========
+  // ========== СРАВНЕНИЕ СЦЕНАРИЕВ ==========
   
   async function loadFieldSimulations() {
     if (!currentFieldId) {
@@ -764,8 +938,8 @@
                 return `
                   <tr style="background: ${rowColor}; border-bottom: 1px solid #eee;">
                     <td style="padding: 10px; font-size: 12px;">${new Date(sim.created_at).toLocaleDateString('ru-RU')} ${new Date(sim.created_at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}</td>
-                    <td style="padding: 10px;">${sim.crop_type}</td>
-                    <td style="padding: 10px; font-size: 11px;">${sim.soil_type}</td>
+                    <td style="padding: 10px;">${cropRu(sim.crop_type)}</td>
+                    <td style="padding: 10px; font-size: 11px;">${soilRu(sim.soil_type)}</td>
                     <td style="padding: 10px; font-size: 11px;">${irrigationNames[sim.irrigation_method] || '—'}</td>
                     <td style="padding: 10px; text-align: right; font-weight: bold; color: #1B5E20;">
                       ${sim.avg_dry_yield} т/га
@@ -775,7 +949,7 @@
                         onclick="loadSimulationOnMap(${sim.id})" 
                         style="padding: 5px 10px; font-size: 11px; background: #2196F3; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 0;"
                       >
-                        🗺️ Показать
+                        Показать
                       </button>
                     </td>
                   </tr>
@@ -967,17 +1141,16 @@
 
     document.getElementById('results-panel').style.display = 'block';
     document.getElementById('legend').style.display = 'block';
-    document.getElementById('show-results-btn').style.display = 'block';
 
     const summaryHTML = `
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
         <div>
           <div style="font-size: 11px; color: #666; margin-bottom: 3px;">Культура</div>
-          <div style="font-weight: bold;">${data.simulation.crop_type}</div>
+          <div style="font-weight: bold;">${cropRu(data.simulation.crop_type)}</div>
         </div>
         <div>
           <div style="font-size: 11px; color: #666; margin-bottom: 3px;">Почва</div>
-          <div style="font-weight: bold;">${data.simulation.soil_type}</div>
+          <div style="font-weight: bold;">${soilRu(data.simulation.soil_type)}</div>
         </div>
         <div>
           <div style="font-size: 11px; color: #666; margin-bottom: 3px;">Орошение</div>

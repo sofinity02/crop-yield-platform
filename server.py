@@ -12,12 +12,17 @@ from aquacrop import AquaCropModel, Soil, Crop, InitialWaterContent, IrrigationM
 import pandas as pd
 import httpx
 
-# Импорты из наших новых модулей
 import models
 import schemas
 import crud
 import auth
 from database import engine, get_db
+
+import ee
+
+from et_modis import get_modis_et_daily
+
+from typing import List, Optional
 
 # Создаём таблицы в БД
 models.Base.metadata.create_all(bind=engine)
@@ -30,7 +35,7 @@ from shapely.geometry import shape as shapely_shape
 from pyproj import Transformer
 from shapely.ops import transform
 
-# Включаем PostGIS
+# PostGIS
 with engine.connect() as conn:
     try:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis;"))
@@ -39,7 +44,7 @@ with engine.connect() as conn:
     except Exception as e:
         print(f"⚠️ PostGIS уже установлен или ошибка: {e}")
 
-app = FastAPI(title="Crop Yield Platform API", version="1.0.0")
+app = FastAPI(title="Crop Yield Platform API", version="1. 0")
 
 # CORS
 app.add_middleware(
@@ -52,7 +57,7 @@ app.add_middleware(
 
 # ========== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ==========
 
-def run_aquacrop_for_cell(climate_data, crop_type='Wheat', soil_type='SandyLoam', irrigation_method=0):
+def run_aquacrop_for_cell(climate_data, crop_type='Wheat', soil_type='SandyLoam', irrigation_method=0, irr_schedule_df=None):
     """
     Запускает AquaCrop для одной ячейки
     """
@@ -86,11 +91,60 @@ def run_aquacrop_for_cell(climate_data, crop_type='Wheat', soil_type='SandyLoam'
     sim_end = f"{sim_end_date.year:04d}/{sim_end_date.month:02d}/{sim_end_date.day:02d}"
     planting_date_str = f"{sim_start_date.month:02d}/{sim_start_date.day:02d}"
     
-    soil = Soil(soil_type=soil_type)
-    crop = Crop(crop_type, planting_date=planting_date_str)
-    initial_water = InitialWaterContent(value=['FC'])
-    irrigation = IrrigationManagement(irrigation_method=irrigation_method)
+    # soil = Soil(soil_type=soil_type)
+    # crop = Crop(crop_type, planting_date=planting_date_str)
+    # initial_water = InitialWaterContent(value=['FC'])
     
+    # Почва 
+    if soil_type == 'custom':
+        soil = Soil('custom')
+        soil.add_layer(thickness=0.1, thWP=0.156, thFC=0.341, thS=0.43,  Ksat=125, penetrability=100)
+        soil.add_layer(thickness=0.2, thWP=0.167, thFC=0.311, thS=0.392, Ksat=125, penetrability=100)
+        soil.add_layer(thickness=0.3, thWP=0.174, thFC=0.304, thS=0.367, Ksat=125, penetrability=100)
+        soil.add_layer(thickness=0.4, thWP=0.171, thFC=0.294, thS=0.349, Ksat=125, penetrability=100)
+        soil.add_layer(thickness=1.0, thWP=0.164, thFC=0.289, thS=0.339, Ksat=125, penetrability=100)
+
+        initial_water = InitialWaterContent(
+            wc_type='Prop',
+            method='Layer',
+            depth_layer=[1, 2, 3, 4, 5],
+            value=['FC', 'FC', 'FC', 'FC', 'FC']
+        )
+    else:
+        soil = Soil(soil_type=soil_type)
+        initial_water = InitialWaterContent(value=['FC'])
+
+    # Культура
+    if crop_type == 'CustomMaize':
+        crop = Crop(
+            'Maize',
+            planting_date=planting_date_str,
+            MaxRootingCD=40,
+            MaxRooting=40,
+            Zmax=1
+        )
+    else:
+        crop = Crop(crop_type, planting_date=planting_date_str)
+
+    #irrigation = IrrigationManagement(irrigation_method=irrigation_method)
+    
+    #irr_schedule_df = None
+
+    # два вида орошения: дождевое и по графику
+    if irrigation_method == 3:
+        if irr_schedule_df is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Для метода орошения 'по графику' (3) необходимо загрузить файл с расписанием поливов."
+            )
+        irrigation = IrrigationManagement(
+            irrigation_method=3,
+            Schedule=irr_schedule_df
+        )
+    else:
+        irrigation = IrrigationManagement(irrigation_method=irrigation_method)
+    # ------------------------------
+
     model = AquaCropModel(
         sim_start_time=sim_start,
         sim_end_time=sim_end,
@@ -127,6 +181,13 @@ def run_aquacrop_for_cell(climate_data, crop_type='Wheat', soil_type='SandyLoam'
         'sim_period': f"{sim_start} to {sim_end}"
     }
 
+
+def get_irrigation_label(irrigation_method: int) -> str:
+    names = {
+        0: "Богарное (без орошения)",
+        3: "Орошение по графику"
+    }
+    return names.get(irrigation_method, f"Метод {irrigation_method}")
 
 # ========== PYDANTIC MODELS ==========
 
@@ -276,25 +337,96 @@ def get_simulation(
     return simulation
 
 
+# ========== ВСПОМОГАТЕЛЬНАЯ ФУНКЦИЯ ДЛЯ ЧТЕНИЯ TXT ==========
+def read_climate_txt_to_daily_dict(file_bytes: bytes):
+    import io
+    import pandas as pd
+
+    text_stream = io.StringIO(file_bytes.decode("utf-8"))
+    df = pd.read_csv(text_stream, delim_whitespace=True)
+
+    required_columns = ['Day', 'Month', 'Year', 'Tmin(C)', 'Tmax(C)', 'Prcp(mm)']
+    missing = [col for col in required_columns if col not in df.columns]
+
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"В климатическом файле отсутствуют столбцы: {', '.join(missing)}"
+        )
+
+    dates = pd.to_datetime(
+        df[['Year', 'Month', 'Day']].rename(
+            columns={'Year': 'year', 'Month': 'month', 'Day': 'day'}
+        )
+    )
+
+        # определяем источник ET0
+    if 'ET0(mm)' in df.columns:
+        et0_series = df['ET0(mm)'].astype(float)
+        et0_list = et0_series.tolist()
+        et0_source = "file"
+    else:
+        # если колонки нет, заполняем нулями
+        et0_list = [0.0] * len(df)
+        et0_source = "none"
+
+    climate_data = {
+        "daily": {
+            "time": dates.dt.strftime('%Y-%m-%d').tolist(),
+            "temperature_2m_min": df['Tmin(C)'].astype(float).tolist(),
+            "temperature_2m_max": df['Tmax(C)'].astype(float).tolist(),
+            "precipitation_sum": df['Prcp(mm)'].astype(float).tolist(),
+            "et0_fao_evapotranspiration": et0_list,
+        },
+        # дополнительно положить метаданные
+        "meta": {
+            "et0_source": et0_source,
+            "rows": len(df)
+        }
+
+    }
+
+    return climate_data
+
 # ========== ОСНОВНОЙ ЭНДПОИНТ ОБРАБОТКИ ПОЛЯ ==========
 
 @app.post("/api/process-field")
 async def process_field(
-    data: dict,
+    # data: dict,
+    # current_user: models.User = Depends(auth.get_current_user),
+    # db: Session = Depends(get_db)
+    geojson: str = Form(...),
+    crop_type: str = Form(...),
+    soil_type: str = Form(...),
+    irrigation_method: int = Form(...),
+    start_date: str = Form(...),
+    end_date: str = Form(...),
+    field_id: int = Form(None),
+    et_source: str = Form('openmeteo'),
+    local_source: str = Form('openmeteo'),
+    weather_file: UploadFile = File(None),
+    irrigation_file: Optional[UploadFile] = File(None),
     current_user: models.User = Depends(auth.get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Полный цикл: нарезка поля + запрос климатики + AquaCrop для всех ячеек
     """
-    geojson = data['geojson']
-    crop_type = data.get('crop_type', 'Wheat')
-    soil_type = data.get('soil_type', 'SandyLoam')
-    irrigation_method = int(data.get('irrigation_method', 0))
-    start_date = data.get('start_date', '2023-04-01')
-    end_date = data.get('end_date', '2023-10-31')
-    field_id = data.get('field_id')
+    # старое - когда загружался именно JSON
+    # geojson = data['geojson']
+    # crop_type = data.get('crop_type', 'Wheat')
+    # soil_type = data.get('soil_type', 'SandyLoam')
+    # irrigation_method = int(data.get('irrigation_method', 0))
+    # start_date = data.get('start_date', '2023-04-01')
+    # end_date = data.get('end_date', '2023-10-31')
+    # field_id = data.get('field_id')
+    # et_source = data.get('et_source', 'openmeteo')  # источник ET ("openmeteo" / "modis")
+    # weather_source = data.get('local_source', 'openmeteo')
+    # custom_weather = data.get('local_weather', [])
 
+    
+    geojson = json.loads(geojson)
+    weather_source = local_source
     # Валидация дат
     try:
         start_dt = datetime.strptime(start_date, '%Y-%m-%d')
@@ -323,29 +455,69 @@ async def process_field(
             detail=f'Неверный формат даты: {str(e)}'
         )
     
-    irrigation_names = {
-        0: 'Богарное (без орошения)',
-        1: 'Полное орошение',
-        3: 'Дефицитное орошение'
-    }
+    # irrigation_names = {
+    #     0: 'Богарное (без орошения)',
+    #     1: 'Полное орошение',
+    #     3: 'Дефицитное орошение'
+    # }
+
+    irr_schedule_df = None
+
+    if irrigation_method == 3:
+        if irrigation_file is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Для орошения по графику необходимо загрузить CSV-файл с расписанием поливов."
+            )
+        try:
+            import io
+            content = await irrigation_file.read()
+            text_stream = io.StringIO(content.decode('utf-8'))
+            df = pd.read_csv(text_stream)
+
+            required_cols = ['Date', 'Depth']
+            missing = [c for c in required_cols if c not in df.columns]
+            if missing:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"В файле орошения отсутствуют столбцы: {', '.join(missing)}"
+                )
+
+            # приводим типовость
+            df['Date'] = pd.to_datetime(df['Date']).dt.strftime('%Y-%m-%d')
+            df['Depth'] = df['Depth'].astype(float)
+
+            irr_schedule_df = df[['Date', 'Depth']]
+
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Ошибка чтения файла орошения: {str(e)}"
+            )
     
+    # print-диагностика
     print("=" * 50)
     print(f"Запрос на обработку поля:")
     print(f"  Пользователь: {current_user.username}")
     print(f"  Культура: {crop_type}")
     print(f"  Почва: {soil_type}")
-    print(f"  Орошение: {irrigation_names.get(irrigation_method, 'Неизвестно')}")
+    print(f"  Орошение: {irrigation_method}")
     print(f"  Период: {start_date} → {end_date} ({period_days} дней)")
+    print(f"  Источник ET: {et_source}")
     if field_id:
         print(f"  Field ID: {field_id}")
+        
     print("=" * 50)
     
+
     # Нарезка сетки
     field_polygon = shape(geojson['geometry'])
     minx, miny, maxx, maxy = field_polygon.bounds
     field_width = maxx - minx
     field_height = maxy - miny
-    
+
     if field_width < 0.05 or field_height < 0.05:
         cell_size = max(field_width, field_height)
         cells = [{
@@ -380,32 +552,160 @@ async def process_field(
         
         note = f"Поле нарезано на {len(cells)} ячеек"
     
+
+    # изменение, вставляю ЕТ по MODIS
+    et_modis_series = None
+    if et_source == "modis":
+        # GeoJSON геометрии поля
+        field_geometry = geojson['geometry']
+        et_modis_series = get_modis_et_daily(
+            field_geometry,
+            start_date,
+            end_date
+        )
+        # Превратим список [{date, et}, ...] в словарь (дата → ET) для быстрого доступа
+        et_modis_by_date = {item['date']: item['et'] for item in et_modis_series}
+
+
     # Запрос климатики и AquaCrop
     results = []
     
+    custom_climate_data = None
+    custom_et0_source = None
+
+    if local_source == 'custom':  #БЛЯЯЯЯЯЯЯЯ
+        if weather_file is None:
+            raise HTTPException(status_code=400, detail="Не загружен климатический txt-файл")
+
+        file_bytes = await weather_file.read()
+        custom_climate_data = read_climate_txt_to_daily_dict(file_bytes)
+        
+        # Аккуратно читаем источник ET0
+        custom_et0_source = custom_climate_data.get("meta", {}).get("et0_source", "none")
+
+
+        print("=== CUSTOM WEATHER DEBUG ===")
+        print("Источник климата: custom")
+        print("Количество дней:", len(custom_climate_data['daily']['time']))
+        print("Первые 5 дат:", custom_climate_data['daily']['time'][:5])
+        print("Первые 5 Tmin:", custom_climate_data['daily']['temperature_2m_min'][:5])
+        print("Первые 5 Tmax:", custom_climate_data['daily']['temperature_2m_max'][:5])
+        print("Первые 5 Prcp:", custom_climate_data['daily']['precipitation_sum'][:5])
+        print("============================")
+
+
+
     async with httpx.AsyncClient(timeout=90.0) as client:
         for idx, cell in enumerate(cells):
-            url = "https://archive-api.open-meteo.com/v1/archive"
-            params = {
-                'latitude': cell['center_lat'],
-                'longitude': cell['center_lon'],
-                'start_date': start_date,
-                'end_date': end_date,
-                'daily': 'temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration'
-            }
-            
             try:
-                response = await client.get(url, params=params)
-                response.raise_for_status()
-                climate_data = response.json()
+                # 1. Получаем климатические данные:
+                # либо из Open-Meteo, либо из пользовательского txt
+                if local_source == 'openmeteo':
+                    url = "https://archive-api.open-meteo.com/v1/archive"
+                    params = {
+                        'latitude': cell['center_lat'],
+                        'longitude': cell['center_lon'],
+                        'start_date': start_date,
+                        'end_date': end_date,
+                        'daily': 'temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration'
+                    }
+
+                    response = await client.get(url, params=params)
+                    response.raise_for_status()
+                    climate_data = response.json()
+
+                elif local_source == 'custom':
+                    # Берём уже распарсенные данные из txt
+                    climate_data = custom_climate_data
+
+                else:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Неизвестный источник климатических данных: {local_source}"
+                    )
+
+                # 2. Обработка ET0 в зависимости от источников
+                if local_source == 'custom' and custom_et0_source == 'file':
+                # В txt-файле уже есть корректная ET0 --- ничего не меняем, игнорируем et_source
+                    pass
+                else:
+                    # Либо:
+                    # - local_source == 'openmeteo' (ET0 уже "пришла" с Open-Meteo),
+                    # - либо local_source == 'custom', но в файле ET0 не было (custom_et0_source == 'none')
+                    if local_source == 'custom' and custom_et0_source == 'file':
+                        pass
+                    else:
+                        if et_source == "modis":
+                            dates = climate_data['daily']['time']
+                            et_list = []
+
+                            for d in dates:
+                                et_val = et_modis_by_date.get(d)
+                                if et_val is None:
+                                    et_val = 0.0
+                                et_list.append(et_val)
+
+                            climate_data['daily']['et0_fao_evapotranspiration'] = et_list
+
+                            print("=== ET MODIS DEBUG ===")
+                            print("Ячейка:", idx)
+                            print("  дней в climate_data:", len(dates))
+                            print("  дней в et_list:", len(et_list))
+                            print("  первые 10 дат:", dates[:10])
+                            print("  первые 10 ET:", et_list[:10])
+                            print("  последние 10 ET:", et_list[-10:])
+                            print("=======================")
+
+                        elif et_source == "openmeteo":
+                            pass
+
+                        else:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Неизвестный источник ET0: {et_source}"
+                            )
+                                        
+                    # if et_source == "modis":
+                    # # Подменяем ET0 значениями из MODIS
+                    #     dates = climate_data['daily']['time']
+                    #     et_list = []
+
+                    #     for d in dates:
+                    #         et_val = et_modis_by_date.get(d)
+                    #         if et_val is None:
+                    #             et_val = 0.0
+                    #         et_list.append(et_val)
+
+                    #     climate_data['daily']['et0_fao_evapotranspiration'] = et_list
+                    # elif et_source == "openmeteo":
+                    #     # Ничего не делаем:
+                    #     # - при local_source == 'openmeteo' ET0 уже в climate_data
+                    #     # - при local_source == 'custom' ET0 = [0.0]*N из парсера txt
+                    #     pass
+                    # else:
+                    #     raise HTTPException(
+                    #     status_code=400,
+                    #     detail=f"Неизвестный источник ET0: {et_source}")
+
+                    # # ВРЕМЕННАЯ ОТЛАДКА
+                    # print("=== ET MODIS DEBUG ===")
+                    # print("Ячейка:", idx)
+                    # print("  дней в climate_data:", len(dates))
+                    # print("  дней в et_list:", len(et_list))
+                    # print("  первые 10 дат:", dates[:10])
+                    # print("  первые 10 ET:", et_list[:10])
+                    # print("  последние 10 ET:", et_list[-10:])
+                    # print("=======================")
                 
+                # 3. Запускаем AquaCrop
                 aquacrop_result = run_aquacrop_for_cell(
-                    climate_data, 
+                    climate_data,
                     crop_type=crop_type,
                     soil_type=soil_type,
-                    irrigation_method=irrigation_method
+                    irrigation_method=irrigation_method,
+                    irr_schedule_df=irr_schedule_df
                 )
-                
+
                 results.append({
                     'cell_id': idx,
                     'location': {
@@ -417,7 +717,7 @@ async def process_field(
                     'yield': aquacrop_result,
                     'status': 'success'
                 })
-                
+
             except Exception as e:
                 import traceback
                 print("!" * 50)
@@ -426,7 +726,7 @@ async def process_field(
                 print(f"Текст ошибки: {str(e)}")
                 traceback.print_exc()
                 print("!" * 50)
-                
+
                 results.append({
                     'cell_id': idx,
                     'location': {
@@ -437,7 +737,7 @@ async def process_field(
                     'error': str(e),
                     'status': 'failed'
                 })
-    
+
     # Вычисляем средние показатели
     successful = [r for r in results if r['status'] == 'success']
     if successful:
@@ -456,13 +756,13 @@ async def process_field(
         'simulation': {
             'crop_type': crop_type,
             'soil_type': soil_type,
-            'irrigation_type': irrigation_names.get(irrigation_method),
             'irrigation_method': irrigation_method,
             'period': f"{start_date} → {end_date}",
             'period_days': period_days,
             'total_cells': len(cells),
             'successful_cells': len(successful),
-            'failed_cells': len(results) - len(successful)
+            'failed_cells': len(results) - len(successful),
+            'irrigation_type': get_irrigation_label(irrigation_method)
         },
         'average_yield': {
             'dry_yield_t_ha': round(avg_dry_yield, 2),
@@ -614,3 +914,8 @@ def delete_field(
     db.commit()
     
     return {"status": "success", "message": "Field deleted"}
+
+#Эндпоинт для взятия ET из MODIS
+@app.on_event("startup")
+def startup_event():
+    ee.Initialize(project='ee-sofiamurych') 
